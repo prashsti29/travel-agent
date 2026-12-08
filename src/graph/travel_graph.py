@@ -1,0 +1,168 @@
+from datetime import timedelta
+from decimal import Decimal
+from typing import TypedDict
+
+from langgraph.graph import END, START, StateGraph
+
+from src.models.trip import (
+    BudgetReport,
+    CriticIssue,
+    DayPlan,
+    Itinerary,
+    TripRequest,
+)
+from src.tools.mock import (
+    MockActivityTool,
+    MockDiningTool,
+    MockFlightTool,
+    MockStayTool,
+)
+
+
+class TravelGraphState(TypedDict, total=False):
+    trip_request: TripRequest
+    flight_options: list
+    stay_options: list
+    activities: list
+    dining_options: list
+    budget: BudgetReport
+    issues: list[CriticIssue]
+    itinerary: Itinerary
+    approved: bool
+    booking_confirmed: bool
+
+
+def build_travel_graph():
+    flight_tool = MockFlightTool()
+    stay_tool = MockStayTool()
+    activity_tool = MockActivityTool()
+    dining_tool = MockDiningTool()
+
+    graph = StateGraph(TravelGraphState)
+
+    def intake(state: TravelGraphState) -> TravelGraphState:
+        return {"trip_request": state["trip_request"]}
+
+    def planner(state: TravelGraphState) -> TravelGraphState:
+        return state
+
+    def find_flights(state: TravelGraphState) -> TravelGraphState:
+        trip = state["trip_request"]
+        origin = "Mumbai"
+        options = flight_tool.search(origin, trip.destination)
+        return {"flight_options": options}
+
+    def find_stays(state: TravelGraphState) -> TravelGraphState:
+        trip = state["trip_request"]
+        options = stay_tool.search(trip.destination, float(trip.total_budget_inr))
+        return {"stay_options": options}
+
+    def find_activities(state: TravelGraphState) -> TravelGraphState:
+        trip = state["trip_request"]
+        options = activity_tool.search(trip.destination)
+        return {"activities": options}
+
+    def find_dining(state: TravelGraphState) -> TravelGraphState:
+        trip = state["trip_request"]
+        options = dining_tool.search(trip.destination)
+        return {"dining_options": options}
+
+    def calculate_budget(state: TravelGraphState) -> TravelGraphState:
+        trip = state["trip_request"]
+        flight = state["flight_options"][0]
+        stay = state["stay_options"][0]
+        night_count = max((trip.end_date - trip.start_date).days, 1)
+        activity_cost = sum(
+            (activity.cost_inr for activity in state["activities"]),
+            Decimal("0"),
+        )
+        estimated = (
+            flight.price_inr
+            + (stay.price_per_night_inr * night_count)
+            + activity_cost
+        )
+
+        report = BudgetReport(
+            total_estimated_inr=estimated,
+            total_budget_inr=trip.total_budget_inr,
+            remaining_inr=trip.total_budget_inr - estimated,
+            per_person_remaining_inr={
+                traveler.name: trip.total_budget_inr / len(trip.travelers)
+                for traveler in trip.travelers
+            },
+        )
+        return {"budget": report}
+
+    def critic(state: TravelGraphState) -> TravelGraphState:
+        issues: list[CriticIssue] = []
+        if state["budget"].remaining_inr < 0:
+            issues.append(
+                CriticIssue(
+                    category="budget",
+                    description="Estimated trip cost exceeds the total budget.",
+                    severity="error",
+                )
+            )
+        return {"issues": issues}
+
+    def schedule(state: TravelGraphState) -> TravelGraphState:
+        trip = state["trip_request"]
+        days: list[DayPlan] = []
+        activities = state["activities"]
+        dining = state["dining_options"]
+
+        for day_index in range((trip.end_date - trip.start_date).days + 1):
+            day = trip.start_date + timedelta(days=day_index)
+            days.append(DayPlan(date=day, activities=[], dining=dining))
+
+        itinerary = Itinerary(
+            trip=trip,
+            flight=state["flight_options"][0],
+            stay=state["stay_options"][0],
+            days=days,
+        )
+        del activities
+        return {"itinerary": itinerary}
+
+    def approval(state: TravelGraphState) -> TravelGraphState:
+        return {"approved": state.get("approved", False)}
+
+    def booking(state: TravelGraphState) -> TravelGraphState:
+        if not state["approved"]:
+            return {"booking_confirmed": False}
+        return {"booking_confirmed": True}
+
+    graph.add_node("intake", intake)
+    graph.add_node("planner", planner)
+    graph.add_node("find_flights", find_flights)
+    graph.add_node("find_stays", find_stays)
+    graph.add_node("find_activities", find_activities)
+    graph.add_node("find_dining", find_dining)
+    graph.add_node("budget", calculate_budget)
+    graph.add_node("critic", critic)
+    graph.add_node("schedule", schedule)
+    graph.add_node("approval", approval)
+    graph.add_node("booking", booking)
+
+    graph.add_edge(START, "intake")
+    graph.add_edge("intake", "planner")
+    graph.add_edge("planner", "find_flights")
+    graph.add_edge("planner", "find_stays")
+    graph.add_edge("planner", "find_activities")
+    graph.add_edge("planner", "find_dining")
+    graph.add_edge("find_flights", "budget")
+    graph.add_edge("find_stays", "budget")
+    graph.add_edge("find_activities", "budget")
+    graph.add_edge("find_dining", "budget")
+    graph.add_edge("budget", "critic")
+    graph.add_edge("critic", "schedule")
+    graph.add_edge("schedule", "approval")
+    graph.add_edge("approval", "booking")
+    graph.add_edge("booking", END)
+
+    return graph.compile()
+
+
+def run_sample_trip(trip_request: TripRequest, approved: bool = False) -> dict:
+    graph = build_travel_graph()
+    return graph.invoke({"trip_request": trip_request, "approved": approved})
