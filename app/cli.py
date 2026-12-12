@@ -52,9 +52,7 @@ def sample(
 
     console.print("[bold]Travel Planning Sample[/bold]")
     console.print(f"Destination: {trip_request.destination}")
-    console.print(
-        f"Dates: {trip_request.start_date} to {trip_request.end_date}"
-    )
+    console.print(f"Dates: {trip_request.start_date} to {trip_request.end_date}")
 
     budget = result["budget"]
     budget_table = Table(title="Budget")
@@ -68,6 +66,8 @@ def sample(
     itinerary = result["itinerary"]
     console.print(f"Flight: {itinerary.flight.origin} -> {itinerary.flight.destination}")
     console.print(f"Stay: {itinerary.stay.name}")
+    console.print(f"Planning note: {result['planning_note']}")
+    console.print(f"Critic note: {result['critic_note']}")
     console.print(f"Approved: {'yes' if result['approved'] else 'no'}")
     console.print(
         f"Mock booking confirmed: {'yes' if result['booking_confirmed'] else 'no'}"

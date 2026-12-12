@@ -4,6 +4,7 @@ from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
+from src.llm import LLMProvider, MockLLMProvider
 from src.models.trip import (
     BudgetReport,
     CriticIssue,
@@ -27,24 +28,36 @@ class TravelGraphState(TypedDict, total=False):
     dining_options: list
     budget: BudgetReport
     issues: list[CriticIssue]
+    planning_note: str
+    critic_note: str
     itinerary: Itinerary
     approved: bool
     booking_confirmed: bool
 
 
-def build_travel_graph():
+def build_travel_graph(llm_provider: LLMProvider | None = None):
     flight_tool = MockFlightTool()
     stay_tool = MockStayTool()
     activity_tool = MockActivityTool()
     dining_tool = MockDiningTool()
+    llm = llm_provider or MockLLMProvider()
 
     graph = StateGraph(TravelGraphState)
 
     def intake(state: TravelGraphState) -> TravelGraphState:
-        return {"trip_request": state["trip_request"]}
+        prompt = f"Intake: validate {state['trip_request'].destination} trip request"
+        return {
+            "trip_request": state["trip_request"],
+            "planning_note": llm.generate(prompt),
+        }
 
     def planner(state: TravelGraphState) -> TravelGraphState:
-        return state
+        trip = state["trip_request"]
+        prompt = (
+            f"Supervisor plan: run parallel searches for {trip.destination} "
+            f"for {len(trip.travelers)} traveler(s)"
+        )
+        return {"planning_note": llm.generate(prompt)}
 
     def find_flights(state: TravelGraphState) -> TravelGraphState:
         trip = state["trip_request"]
@@ -103,7 +116,12 @@ def build_travel_graph():
                     severity="error",
                 )
             )
-        return {"issues": issues}
+
+        prompt = "Critic: review the feasibility, budget, and itinerary constraints"
+        return {
+            "issues": issues,
+            "critic_note": llm.generate(prompt),
+        }
 
     def schedule(state: TravelGraphState) -> TravelGraphState:
         trip = state["trip_request"]
@@ -163,6 +181,10 @@ def build_travel_graph():
     return graph.compile()
 
 
-def run_sample_trip(trip_request: TripRequest, approved: bool = False) -> dict:
-    graph = build_travel_graph()
+def run_sample_trip(
+    trip_request: TripRequest,
+    approved: bool = False,
+    llm_provider: LLMProvider | None = None,
+) -> dict:
+    graph = build_travel_graph(llm_provider)
     return graph.invoke({"trip_request": trip_request, "approved": approved})
