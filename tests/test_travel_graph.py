@@ -1,7 +1,7 @@
 from datetime import date
 
 from src.graph.travel_graph import build_travel_graph, run_sample_trip
-from src.models.trip import Traveler, TripRequest
+from src.models.trip import TripRequest
 
 
 def make_request():
@@ -22,6 +22,11 @@ def make_request():
     )
 
 
+class TestLLMProvider:
+    def generate(self, prompt: str) -> str:
+        return f"TEST_PROVIDER:{prompt}"
+
+
 def test_graph_compiles():
     assert build_travel_graph() is not None
 
@@ -38,3 +43,10 @@ def test_approved_sample_trip_is_confirmed():
 
     assert result["approved"] is True
     assert result["booking_confirmed"] is True
+
+
+def test_graph_accepts_custom_llm_provider():
+    result = run_sample_trip(make_request(), llm_provider=TestLLMProvider())
+
+    assert result["planning_note"].startswith("TEST_PROVIDER:")
+    assert result["critic_note"].startswith("TEST_PROVIDER:")
