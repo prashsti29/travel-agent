@@ -22,4 +22,24 @@ To simulate explicit human approval:
 python -m app.cli sample --approved
 ```
 
-The current booking is mock-only and does not reserve flights or accommodation.
+## Run Conversational Intake
+
+Supply all known fields as options:
+
+```bash
+python -m app.cli plan \
+  --destination Jaipur \
+  --start-date 2027-02-10 \
+  --end-date 2027-02-13 \
+  --traveler-name Asha \
+  --traveler-budget 25000 \
+  --total-budget 35000
+```
+
+Omit any fields to be prompted for them one at a time:
+
+```bash
+python -m app.cli plan --destination Jaipur
+```
+
+The current intake supports one traveler. Flight, stay, activity, and booking implementations remain mock-only.
