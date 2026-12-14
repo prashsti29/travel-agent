@@ -36,6 +36,11 @@ def test_sample_trip_runs_without_approval():
 
     assert result["itinerary"] is not None
     assert result["booking_confirmed"] is False
+    assert result["specialist_results_ready"] is True
+    assert len(result["flight_options"]) == 1
+    assert len(result["stay_options"]) == 1
+    assert len(result["activities"]) == 2
+    assert len(result["dining_options"]) == 1
 
 
 def test_approved_sample_trip_is_confirmed():
