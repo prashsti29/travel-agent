@@ -6,10 +6,14 @@ from langgraph.graph import END, START, StateGraph
 
 from src.llm import LLMProvider, MockLLMProvider
 from src.models.trip import (
+    Activity,
     BudgetReport,
     CriticIssue,
     DayPlan,
+    DiningOption,
+    FlightOption,
     Itinerary,
+    StayOption,
     TripRequest,
 )
 from src.tools.mock import (
@@ -22,10 +26,11 @@ from src.tools.mock import (
 
 class TravelGraphState(TypedDict, total=False):
     trip_request: TripRequest
-    flight_options: list
-    stay_options: list
-    activities: list
-    dining_options: list
+    flight_options: list[FlightOption]
+    stay_options: list[StayOption]
+    activities: list[Activity]
+    dining_options: list[DiningOption]
+    specialist_results_ready: bool
     budget: BudgetReport
     issues: list[CriticIssue]
     planning_note: str
@@ -79,6 +84,17 @@ def build_travel_graph(llm_provider: LLMProvider | None = None):
         trip = state["trip_request"]
         options = dining_tool.search(trip.destination)
         return {"dining_options": options}
+
+    def merge_specialists(state: TravelGraphState) -> TravelGraphState:
+        required_results = (
+            state.get("flight_options"),
+            state.get("stay_options"),
+            state.get("activities"),
+            state.get("dining_options"),
+        )
+        if any(result is None or len(result) == 0 for result in required_results):
+            raise RuntimeError("One or more specialist branches did not return results")
+        return {"specialist_results_ready": True}
 
     def calculate_budget(state: TravelGraphState) -> TravelGraphState:
         trip = state["trip_request"]
@@ -156,6 +172,7 @@ def build_travel_graph(llm_provider: LLMProvider | None = None):
     graph.add_node("find_stays", find_stays)
     graph.add_node("find_activities", find_activities)
     graph.add_node("find_dining", find_dining)
+    graph.add_node("merge_specialists", merge_specialists)
     graph.add_node("budget", calculate_budget)
     graph.add_node("critic", critic)
     graph.add_node("schedule", schedule)
@@ -168,10 +185,11 @@ def build_travel_graph(llm_provider: LLMProvider | None = None):
     graph.add_edge("planner", "find_stays")
     graph.add_edge("planner", "find_activities")
     graph.add_edge("planner", "find_dining")
-    graph.add_edge("find_flights", "budget")
-    graph.add_edge("find_stays", "budget")
-    graph.add_edge("find_activities", "budget")
-    graph.add_edge("find_dining", "budget")
+    graph.add_edge("find_flights", "merge_specialists")
+    graph.add_edge("find_stays", "merge_specialists")
+    graph.add_edge("find_activities", "merge_specialists")
+    graph.add_edge("find_dining", "merge_specialists")
+    graph.add_edge("merge_specialists", "budget")
     graph.add_edge("budget", "critic")
     graph.add_edge("critic", "schedule")
     graph.add_edge("schedule", "approval")
