@@ -7,7 +7,7 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from src.agents.intake import IntakeDraft, ask_missing_fields
+from src.agents.intake import IntakeDraft, TravelerDraft, ask_missing_fields
 from src.graph.travel_graph import run_sample_trip
 from src.models.trip import Traveler, TripRequest
 
@@ -81,28 +81,50 @@ def plan(
     destination: str | None = typer.Option(None, "--destination"),
     start_date: date | None = typer.Option(None, "--start-date"),
     end_date: date | None = typer.Option(None, "--end-date"),
+    traveler_count: int | None = typer.Option(None, "--traveler-count", min=1, max=6),
     traveler_name: str | None = typer.Option(None, "--traveler-name"),
     traveler_budget: Decimal | None = typer.Option(None, "--traveler-budget"),
     total_budget: Decimal | None = typer.Option(None, "--total-budget"),
 ) -> None:
     """Collect missing trip details one prompt at a time, then run a mock trip."""
+    travelers = [TravelerDraft() for _ in range(traveler_count or 0)]
+    if traveler_name or traveler_budget is not None:
+        if not travelers:
+            travelers = [TravelerDraft()]
+        travelers[0].name = traveler_name
+        travelers[0].budget_inr = traveler_budget
+
     draft = IntakeDraft(
         destination=destination,
         start_date=start_date,
         end_date=end_date,
-        traveler_name=traveler_name,
-        traveler_budget_inr=traveler_budget,
         total_budget_inr=total_budget,
+        travelers=travelers,
     )
 
     session = ask_missing_fields(draft, lambda prompt: typer.prompt(prompt))
     trip_request = session.validate()
     result = run_sample_trip(trip_request)
 
-    console.print("[bold]Trip Request Validated[/bold]")
+    console.print("[bold]Mock Trip Plan[/bold]")
     console.print(f"Destination: {trip_request.destination}")
     console.print(f"Dates: {trip_request.start_date} to {trip_request.end_date}")
-    console.print(f"Traveler: {trip_request.travelers[0].name}")
+    console.print(f"Travelers: {', '.join(traveler.name for traveler in trip_request.travelers)}")
+    console.print(f"Flight option: {result['flight_options'][0].origin} -> {result['flight_options'][0].destination}")
+    console.print(f"Stay option: {result['stay_options'][0].name}")
+    console.print(
+        "Activity options (not scheduled yet): "
+        + ", ".join(activity.name for activity in result["activities"])
+    )
+    console.print(
+        "Dining options: "
+        + ", ".join(option.name for option in result["dining_options"])
+    )
+    budget = result["budget"]
+    console.print(
+        f"Estimated cost: INR {budget.total_estimated_inr} / "
+        f"INR {budget.total_budget_inr} (remaining INR {budget.remaining_inr})"
+    )
     console.print(f"Mock booking confirmed: {'yes' if result['booking_confirmed'] else 'no'}")
 
 
