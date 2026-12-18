@@ -41,7 +41,7 @@ class Traveler(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=1, max_length=100)
-    budget_inr: Decimal = Field(gt=0, decimal_places=2)
+    budget_inr: Optional[Decimal] = Field(default=None, gt=0, decimal_places=2)
     interests: list[str] = Field(default_factory=list)
     dietary_needs: list[str] = Field(default_factory=list)
     mobility_needs: list[str] = Field(default_factory=list)
@@ -71,7 +71,8 @@ class TripRequest(BaseModel):
     destination: str = Field(min_length=1, max_length=150)
     start_date: date
     end_date: date
-    travelers: list[Traveler] = Field(min_length=1, max_length=6)
+    travelers: list[Traveler] = Field(default_factory=list, max_length=6)
+    group_size: int = Field(default=1, ge=1, le=6)
     total_budget_inr: Decimal = Field(gt=0, decimal_places=2)
     currency: str = Field(default="INR", min_length=3, max_length=3)
     miscellaneous: Optional[dict[str, JsonValue]] = None
@@ -84,6 +85,7 @@ class TripRequest(BaseModel):
             "start_date",
             "end_date",
             "travelers",
+            "group_size",
             "total_budget_inr",
             "currency",
             "miscellaneous",
@@ -95,9 +97,15 @@ class TripRequest(BaseModel):
         if self.end_date < self.start_date:
             raise ValueError("end_date must not be before start_date")
 
-        traveler_budget = sum((traveler.budget_inr for traveler in self.travelers), Decimal("0"))
+        if len(self.travelers) > self.group_size:
+            raise ValueError("traveler profiles cannot exceed group_size")
+
+        traveler_budget = sum(
+            (traveler.budget_inr or Decimal("0") for traveler in self.travelers),
+            Decimal("0"),
+        )
         if traveler_budget > self.total_budget_inr:
-            raise ValueError("traveler budgets must not exceed the total trip budget")
+            raise ValueError("optional traveler budgets must not exceed the total trip budget")
 
         return self
 
