@@ -58,9 +58,15 @@ def build_travel_graph(llm_provider: LLMProvider | None = None):
 
     def planner(state: TravelGraphState) -> TravelGraphState:
         trip = state["trip_request"]
+        if trip.group_size == 1:
+            approach = "solo planning strategy: closely match stated interests and minimize deviations"
+        else:
+            approach = "group planning strategy: balance interests, offer variety, and keep events flexible"
         prompt = (
-            f"Supervisor plan: run parallel searches for {trip.destination} "
-            f"for a group of {trip.group_size}"
+            f"Supervisor plan: {approach}; run parallel searches for {trip.destination} "
+            f"for a group of {trip.group_size}. Interests: {trip.interests}. "
+            f"Dietary needs: {trip.dietary_needs}. Mobility needs: {trip.mobility_needs}. "
+            f"Pace: {trip.pace.value}. Dealbreakers: {trip.dealbreakers}."
         )
         return {"planning_note": llm.generate(prompt)}
 
