@@ -41,7 +41,7 @@ Intake also offers numbered choices for interests, dietary needs, mobility needs
 
 Invalid dates, budgets, traveler counts, and pace values are retried with a short explanation.
 
-Omit any fields to be prompted for them one at a time:
+Omit any required fields to be prompted for them one at a time. At the preference prompts, enter option numbers separated by commas (for example, `1, 4`), `0` for none where offered, or `other: your text` for a custom choice. Press Enter to accept the default pace or leave optional preferences empty.
 
 ```bash
 python -m app.cli plan --destination Jaipur
