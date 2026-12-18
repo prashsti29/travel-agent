@@ -75,6 +75,11 @@ class TripRequest(BaseModel):
     group_size: int = Field(default=1, ge=1, le=6)
     total_budget_inr: Decimal = Field(gt=0, decimal_places=2)
     currency: str = Field(default="INR", min_length=3, max_length=3)
+    interests: list[str] = Field(default_factory=list)
+    dietary_needs: list[str] = Field(default_factory=list)
+    mobility_needs: list[str] = Field(default_factory=list)
+    dealbreakers: list[str] = Field(default_factory=list)
+    pace: Pace = Pace.MODERATE
     miscellaneous: Optional[dict[str, JsonValue]] = None
 
     @model_validator(mode="before")
@@ -88,6 +93,11 @@ class TripRequest(BaseModel):
             "group_size",
             "total_budget_inr",
             "currency",
+            "interests",
+            "dietary_needs",
+            "mobility_needs",
+            "dealbreakers",
+            "pace",
             "miscellaneous",
         }
         return _collect_miscellaneous(data, known_fields)
