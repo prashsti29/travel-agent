@@ -58,9 +58,15 @@ def build_travel_graph(llm_provider: LLMProvider | None = None):
 
     def planner(state: TravelGraphState) -> TravelGraphState:
         trip = state["trip_request"]
+        if trip.group_size == 1:
+            approach = "solo planning strategy: closely match stated interests and minimize deviations"
+        else:
+            approach = "group planning strategy: balance interests, offer variety, and keep events flexible"
         prompt = (
-            f"Supervisor plan: run parallel searches for {trip.destination} "
-            f"for {len(trip.travelers)} traveler(s)"
+            f"Supervisor plan: {approach}; run parallel searches for {trip.destination} "
+            f"for a group of {trip.group_size}. Interests: {trip.interests}. "
+            f"Dietary needs: {trip.dietary_needs}. Mobility needs: {trip.mobility_needs}. "
+            f"Pace: {trip.pace.value}. Dealbreakers: {trip.dealbreakers}."
         )
         return {"planning_note": llm.generate(prompt)}
 
@@ -72,7 +78,11 @@ def build_travel_graph(llm_provider: LLMProvider | None = None):
 
     def find_stays(state: TravelGraphState) -> TravelGraphState:
         trip = state["trip_request"]
-        options = stay_tool.search(trip.destination, float(trip.total_budget_inr))
+        options = stay_tool.search(
+            trip.destination,
+            float(trip.total_budget_inr),
+            trip.group_size,
+        )
         return {"stay_options": options}
 
     def find_activities(state: TravelGraphState) -> TravelGraphState:
@@ -82,7 +92,7 @@ def build_travel_graph(llm_provider: LLMProvider | None = None):
 
     def find_dining(state: TravelGraphState) -> TravelGraphState:
         trip = state["trip_request"]
-        options = dining_tool.search(trip.destination)
+        options = dining_tool.search(trip.destination, trip.group_size)
         return {"dining_options": options}
 
     def merge_specialists(state: TravelGraphState) -> TravelGraphState:
@@ -115,10 +125,7 @@ def build_travel_graph(llm_provider: LLMProvider | None = None):
             total_estimated_inr=estimated,
             total_budget_inr=trip.total_budget_inr,
             remaining_inr=trip.total_budget_inr - estimated,
-            per_person_remaining_inr={
-                traveler.name: trip.total_budget_inr / len(trip.travelers)
-                for traveler in trip.travelers
-            },
+            per_person_remaining_inr={},
         )
         return {"budget": report}
 

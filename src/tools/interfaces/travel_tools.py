@@ -8,7 +8,12 @@ class FlightTool(Protocol):
 
 
 class StayTool(Protocol):
-    def search(self, destination: str, budget_inr: float) -> list[StayOption]: ...
+    def search(
+        self,
+        destination: str,
+        budget_inr: float,
+        group_size: int,
+    ) -> list[StayOption]: ...
 
 
 class ActivityTool(Protocol):
@@ -16,4 +21,4 @@ class ActivityTool(Protocol):
 
 
 class DiningTool(Protocol):
-    def search(self, destination: str) -> list[DiningOption]: ...
+    def search(self, destination: str, party_size: int) -> list[DiningOption]: ...

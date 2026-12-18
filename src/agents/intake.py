@@ -29,7 +29,13 @@ class IntakeDraft(BaseModel):
     start_date: date | None = None
     end_date: date | None = None
     total_budget_inr: Decimal | None = Field(default=None, gt=0)
+    group_size: int | None = Field(default=None, ge=1, le=6)
     travelers: list[TravelerDraft] = Field(default_factory=list)
+    interests: list[str] = Field(default_factory=list)
+    dietary_needs: list[str] = Field(default_factory=list)
+    mobility_needs: list[str] = Field(default_factory=list)
+    dealbreakers: list[str] = Field(default_factory=list)
+    pace: Pace = Pace.MODERATE
     miscellaneous: dict[str, JsonValue] | None = None
 
 
@@ -47,14 +53,11 @@ class IntakeSession:
             missing.append("end_date")
         if self.draft.total_budget_inr is None:
             missing.append("total_budget_inr")
-        if not self.draft.travelers:
-            missing.append("travelers")
-        else:
-            for index, traveler in enumerate(self.draft.travelers, start=1):
-                if not traveler.name:
-                    missing.append(f"traveler_{index}_name")
-                if traveler.budget_inr is None:
-                    missing.append(f"traveler_{index}_budget_inr")
+        if self.draft.group_size is None:
+            missing.append("group_size")
+        for index, traveler in enumerate(self.draft.travelers, start=1):
+            if not traveler.name:
+                missing.append(f"traveler_{index}_name")
         return missing
 
     def validate(self) -> TripRequest:
@@ -80,7 +83,13 @@ class IntakeSession:
             start_date=self.draft.start_date,
             end_date=self.draft.end_date,
             travelers=travelers,
+            group_size=self.draft.group_size,
             total_budget_inr=self.draft.total_budget_inr,
+            interests=self.draft.interests,
+            dietary_needs=self.draft.dietary_needs,
+            mobility_needs=self.draft.mobility_needs,
+            dealbreakers=self.draft.dealbreakers,
+            pace=self.draft.pace,
             miscellaneous=self.draft.miscellaneous,
         )
 
@@ -130,13 +139,13 @@ def ask_missing_fields(
         "start_date": ("Start date (YYYY-MM-DD)", date.fromisoformat),
         "end_date": ("End date (YYYY-MM-DD)", date.fromisoformat),
         "total_budget_inr": ("Total trip budget in INR", _parse_positive_decimal),
+        "group_size": ("Number of people traveling together (1-6)", _parse_traveler_count),
     }
 
     while session.missing_fields():
         field = session.missing_fields()[0]
-        if field == "travelers":
-            count = int(_ask_value(ask, "Number of travelers (1-6)", _parse_traveler_count))
-            draft.travelers = [TravelerDraft() for _ in range(count)]
+        if field == "group_size":
+            draft.group_size = _ask_value(ask, "Group size (1-6)", _parse_traveler_count)
             continue
 
         if field.startswith("traveler_"):
@@ -146,7 +155,7 @@ def ask_missing_fields(
             traveler = draft.travelers[traveler_index]
             if traveler_field == "name":
                 traveler.name = str(_ask_value(ask, f"Traveler {traveler_index + 1} name", str))
-            else:
+            elif traveler_field == "budget_inr":
                 traveler.budget_inr = Decimal(
                     str(_ask_value(ask, f"Traveler {traveler_index + 1} budget in INR", _parse_positive_decimal))
                 )
@@ -164,7 +173,7 @@ def ask_missing_fields(
         )
 
     allocated_budget = sum(
-        (traveler.budget_inr for traveler in draft.travelers),
+        (traveler.budget_inr or Decimal("0") for traveler in draft.travelers),
         Decimal("0"),
     )
     while draft.total_budget_inr < allocated_budget:
@@ -178,15 +187,35 @@ def ask_missing_fields(
             )
         )
 
-    for index, traveler in enumerate(draft.travelers, start=1):
-        traveler.interests = _optional_list(ask, f"Traveler {index} interests (comma-separated, or blank)")
-        traveler.dietary_needs = _optional_list(ask, f"Traveler {index} dietary needs (comma-separated, or blank)")
-        traveler.mobility_needs = _optional_list(ask, f"Traveler {index} mobility needs (comma-separated, or blank)")
-        traveler.dealbreakers = _optional_list(ask, f"Traveler {index} dealbreakers (comma-separated, or blank)")
-        traveler.pace = _optional_pace(ask, f"Traveler {index} pace: relaxed, moderate, or packed (blank for moderate)")
-        extra = ask(f"Traveler {index} other context (blank for none)").strip()
-        if extra:
-            traveler.miscellaneous = {"notes": extra}
+    audience = "your" if draft.group_size == 1 else "the group's"
+    draft.interests = _ask_choices(
+        ask,
+        f"Choose {audience} interests",
+        ["Adventure", "Beaches", "Culture and history", "Religious sites", "Food", "Nature", "Shopping", "Nightlife"],
+        allow_other=True,
+    )
+    draft.dietary_needs = _ask_choices(
+        ask,
+        "Dietary needs",
+        ["Vegetarian", "Vegan", "Halal", "Jain", "Gluten-free", "Dairy-free"],
+        allow_none=True,
+        allow_other=True,
+    )
+    draft.mobility_needs = _ask_choices(
+        ask,
+        "Mobility/accessibility needs",
+        ["Step-free access", "Limited walking", "Wheelchair accessible"],
+        allow_none=True,
+        allow_other=True,
+    )
+    draft.pace = _ask_pace(ask)
+    draft.dealbreakers = _ask_choices(
+        ask,
+        "Dealbreakers or must-avoid items",
+        ["Long transfers", "Early starts", "Crowds", "Adventure activities", "Nightlife"],
+        allow_none=True,
+        allow_other=True,
+    )
 
     trip_extra = ask("Other trip context (blank for none)").strip()
     if trip_extra:
@@ -195,22 +224,73 @@ def ask_missing_fields(
     return session
 
 
-def _optional_list(ask: Callable[[str], str], prompt: str) -> list[str]:
+def _ask_choices(
+    ask: Callable[[str], str],
+    title: str,
+    options: list[str],
+    *,
+    allow_none: bool = False,
+    allow_other: bool = False,
+) -> list[str]:
+    menu = [f"{index}. {option}" for index, option in enumerate(options, start=1)]
+    if allow_none:
+        menu.append("0. None")
+    if allow_other:
+        menu.append("Type other: your text")
+    prompt = f"{title} (choose numbers separated by commas; blank for none):\n" + "\n".join(menu)
+
     while True:
         answer = ask(prompt).strip()
-        try:
-            return _parse_list(answer)
-        except ValueError:
-            ask("Please provide comma-separated values, or leave blank.")
+        if not answer:
+            return []
+
+        selected: list[str] = []
+        invalid = False
+        for item in (part.strip() for part in answer.split(",")):
+            if not item:
+                continue
+            if item.lower().startswith("other:") and allow_other:
+                custom = item.partition(":")[2].strip()
+                if custom:
+                    selected.append(custom)
+                else:
+                    invalid = True
+                continue
+            try:
+                number = int(item)
+            except ValueError:
+                invalid = True
+                break
+            if number == 0 and allow_none:
+                return []
+            if not 1 <= number <= len(options):
+                invalid = True
+                break
+            selected.append(options[number - 1])
+
+        if not invalid and selected:
+            return list(dict.fromkeys(selected))
+        if not invalid and not answer:
+            return []
+        prompt = "Invalid selection. Choose listed numbers, use 'other: text', or leave blank.\n" + prompt
 
 
-def _optional_pace(ask: Callable[[str], str], prompt: str) -> Pace:
+def _ask_pace(ask: Callable[[str], str]) -> Pace:
+    prompt = (
+        "Preferred pace (choose one):\n"
+        "1. Relaxed\n"
+        "2. Moderate\n"
+        "3. Packed\n"
+        "Enter 1, 2, or 3 (blank defaults to moderate)"
+    )
     current_prompt = prompt
     while True:
         answer = ask(current_prompt).strip().lower()
         if not answer:
             return Pace.MODERATE
         try:
+            if answer in {"1", "2", "3"}:
+                return [Pace.RELAXED, Pace.MODERATE, Pace.PACKED][int(answer) - 1]
             return Pace(answer)
         except ValueError:
-            current_prompt = f"Invalid pace. Choose relaxed, moderate, or packed. {prompt}"
+            current_prompt = f"Invalid pace. Choose 1, 2, or 3.\n{prompt}"

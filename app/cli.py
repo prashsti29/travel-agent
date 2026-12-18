@@ -87,29 +87,43 @@ def plan(
     total_budget: Decimal | None = typer.Option(None, "--total-budget"),
 ) -> None:
     """Collect missing trip details one prompt at a time, then run a mock trip."""
-    travelers = [TravelerDraft() for _ in range(traveler_count or 0)]
+    travelers: list[TravelerDraft] = []
     if traveler_name or traveler_budget is not None:
-        if not travelers:
-            travelers = [TravelerDraft()]
-        travelers[0].name = traveler_name
-        travelers[0].budget_inr = traveler_budget
+        travelers.append(
+            TravelerDraft(
+                name=traveler_name,
+                budget_inr=traveler_budget,
+            )
+        )
 
     draft = IntakeDraft(
         destination=destination,
         start_date=start_date,
         end_date=end_date,
         total_budget_inr=total_budget,
+        group_size=traveler_count,
         travelers=travelers,
     )
 
-    session = ask_missing_fields(draft, lambda prompt: typer.prompt(prompt))
+    session = ask_missing_fields(
+        draft,
+        lambda prompt: typer.prompt(prompt, default="", show_default=False),
+    )
     trip_request = session.validate()
     result = run_sample_trip(trip_request)
 
     console.print("[bold]Mock Trip Plan[/bold]")
     console.print(f"Destination: {trip_request.destination}")
     console.print(f"Dates: {trip_request.start_date} to {trip_request.end_date}")
-    console.print(f"Travelers: {', '.join(traveler.name for traveler in trip_request.travelers)}")
+    console.print(f"Group size: {trip_request.group_size}")
+    console.print(f"Planning approach: {result['planning_note']}")
+    console.print(f"Interests: {', '.join(trip_request.interests) or 'not specified'}")
+    console.print(f"Dietary needs: {', '.join(trip_request.dietary_needs) or 'none specified'}")
+    console.print(f"Mobility needs: {', '.join(trip_request.mobility_needs) or 'none specified'}")
+    console.print(f"Preferred pace: {trip_request.pace.value}")
+    console.print(f"Dealbreakers: {', '.join(trip_request.dealbreakers) or 'none specified'}")
+    if trip_request.travelers:
+        console.print(f"Named traveler profiles: {', '.join(traveler.name for traveler in trip_request.travelers)}")
     console.print(f"Flight option: {result['flight_options'][0].origin} -> {result['flight_options'][0].destination}")
     console.print(f"Stay option: {result['stay_options'][0].name}")
     console.print(

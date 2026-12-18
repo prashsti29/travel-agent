@@ -17,7 +17,7 @@ def test_mock_flight_tool():
 
 
 def test_mock_stay_tool():
-    options = MockStayTool().search("Goa", 40000)
+    options = MockStayTool().search("Goa", 40000, group_size=5)
 
     assert len(options) == 1
     assert options[0].rating == 4.2
@@ -31,7 +31,7 @@ def test_mock_activity_tool():
 
 
 def test_mock_dining_tool():
-    options = MockDiningTool().search("Goa")
+    options = MockDiningTool().search("Goa", party_size=5)
 
     assert len(options) == 1
     assert "vegetarian" in options[0].suitable_diets

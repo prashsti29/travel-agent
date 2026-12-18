@@ -4,7 +4,7 @@ from decimal import Decimal
 import pytest
 from pydantic import ValidationError
 
-from src.agents.intake import IntakeDraft, IntakeSession, TravelerDraft, ask_missing_fields
+from src.agents.intake import IntakeDraft, IntakeSession, ask_missing_fields
 from src.models.trip import Pace
 
 
@@ -27,7 +27,7 @@ def test_missing_fields_are_reported_one_by_one():
         "start_date",
         "end_date",
         "total_budget_inr",
-        "travelers",
+        "group_size",
     ]
 
 
@@ -36,21 +36,18 @@ def test_intake_session_requires_all_fields_before_validation():
         IntakeSession().validate()
 
 
-def test_conversational_intake_builds_trip_request_and_preferences():
+def test_group_intake_collects_selectable_preferences():
     ask, _ = _answers([
         "Jaipur",
         "2027-02-10",
         "2027-02-13",
         "35000",
+        "5",
+        "1, 4, other: bird watching",
+        "1, 3",
+        "0",
         "1",
-        "Asha",
-        "25000",
-        "beaches, food",
-        "vegetarian",
-        "",
-        "long walks",
-        "relaxed",
-        "near the station",
+        "0",
         "anniversary trip",
     ])
 
@@ -59,46 +56,43 @@ def test_conversational_intake_builds_trip_request_and_preferences():
 
     assert trip.destination == "Jaipur"
     assert trip.start_date == date(2027, 2, 10)
-    assert trip.travelers[0].name == "Asha"
-    assert trip.travelers[0].budget_inr == Decimal("25000")
-    assert trip.travelers[0].interests == ["beaches", "food"]
-    assert trip.travelers[0].dietary_needs == ["vegetarian"]
-    assert trip.travelers[0].pace == Pace.RELAXED
-    assert trip.travelers[0].miscellaneous == {"notes": "near the station"}
+    assert trip.group_size == 5
+    assert trip.travelers == []
+    assert trip.total_budget_inr == Decimal("35000")
+    assert trip.interests == ["Adventure", "Religious sites", "bird watching"]
+    assert trip.dietary_needs == ["Vegetarian", "Halal"]
+    assert trip.mobility_needs == []
+    assert trip.pace == Pace.RELAXED
+    assert trip.dealbreakers == []
     assert trip.miscellaneous == {"notes": "anniversary trip"}
 
 
-def test_intake_supports_multiple_travelers():
+def test_group_size_does_not_create_individual_profiles():
     ask, _ = _answers([
         "Goa",
         "2027-02-10",
         "2027-02-13",
         "70000",
+        "5",
+        "",
+        "0",
+        "0",
         "2",
-        "Asha",
-        "30000",
-        "Ravi",
-        "30000",
-        "",
-        "",
-        "",
-        "",
-        "",
-        "",
-        "",
-        "",
-        "",
-        "",
-        "",
-        "",
-        "",
+        "0",
         "",
     ])
 
-    trip = ask_missing_fields(IntakeDraft(), ask).validate()
+    prompts: list[str] = []
 
-    assert [traveler.name for traveler in trip.travelers] == ["Asha", "Ravi"]
-    assert len(trip.travelers) == 2
+    def tracking_ask(prompt: str) -> str:
+        prompts.append(prompt)
+        return ask(prompt)
+
+    trip = ask_missing_fields(IntakeDraft(), tracking_ask).validate()
+
+    assert trip.group_size == 5
+    assert trip.travelers == []
+    assert not any("traveler " in prompt.lower() for prompt in prompts)
 
 
 def test_invalid_required_answers_are_retried_with_an_explanation():
@@ -108,14 +102,12 @@ def test_invalid_required_answers_are_retried_with_an_explanation():
         "2027-02-10",
         "2027-02-13",
         "40000",
-        "1",
-        "Asha",
-        "30000",
+        "2",
         "",
-        "",
-        "",
-        "",
-        "",
+        "0",
+        "0",
+        "2",
+        "0",
         "",
         "",
     ])
@@ -126,41 +118,62 @@ def test_invalid_required_answers_are_retried_with_an_explanation():
     assert "invalid" in prompts[2].lower()
 
 
-def test_invalid_pace_is_retried():
-    ask, prompts = _answers([
+def test_partial_draft_keeps_existing_values():
+    draft = IntakeDraft(
+        destination="Goa",
+        total_budget_inr=Decimal("40000"),
+        group_size=5,
+    )
+
+    session = IntakeSession(draft)
+
+    assert "destination" not in session.missing_fields()
+    assert "group_size" not in session.missing_fields()
+
+
+def test_solo_group_size_and_blank_preferences_default_to_moderate():
+    ask, _ = _answers([
         "Goa",
         "2027-02-10",
         "2027-02-13",
         "40000",
         "1",
-        "Asha",
-        "30000",
+        "2, 5",
         "",
         "",
         "",
-        "",
-        "super fast",
-        "relaxed",
         "",
         "",
     ])
 
     trip = ask_missing_fields(IntakeDraft(), ask).validate()
 
-    assert trip.travelers[0].pace == Pace.RELAXED
-    assert "invalid pace" in prompts[12].lower()
+    assert trip.group_size == 1
+    assert trip.interests == ["Beaches", "Food"]
+    assert trip.dietary_needs == []
+    assert trip.pace == Pace.MODERATE
 
 
-def test_partial_draft_keeps_existing_values():
-    draft = IntakeDraft(
-        destination="Goa",
-        travelers=[TravelerDraft(name="Ravi", budget_inr=Decimal("20000"))],
-    )
+def test_invalid_preference_selection_is_retried():
+    ask, prompts = _answers([
+        "Goa",
+        "2027-02-10",
+        "2027-02-13",
+        "40000",
+        "1",
+        "99",
+        "2",
+        "0",
+        "0",
+        "2",
+        "0",
+        "",
+    ])
 
-    session = IntakeSession(draft)
+    trip = ask_missing_fields(IntakeDraft(), ask).validate()
 
-    assert "destination" not in session.missing_fields()
-    assert "traveler_1_name" not in session.missing_fields()
+    assert trip.interests == ["Beaches"]
+    assert "invalid selection" in prompts[6].lower()
 
 
 def test_invalid_trip_dates_are_rejected_after_intake():
@@ -169,7 +182,7 @@ def test_invalid_trip_dates_are_rejected_after_intake():
         start_date=date(2027, 2, 13),
         end_date=date(2027, 2, 10),
         total_budget_inr=Decimal("40000"),
-        travelers=[TravelerDraft(name="Ravi", budget_inr=Decimal("20000"))],
+        group_size=5,
     )
 
     with pytest.raises(ValidationError, match="end_date must not be before start_date"):
