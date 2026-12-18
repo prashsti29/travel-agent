@@ -24,6 +24,11 @@ def test_plan_command_accepts_blank_optional_answers():
             "2027-02-10\n"
             "2027-02-13\n"
             "35000\n"
+            "1, 5\n"
+            "0\n"
+            "0\n"
+            "2\n"
+            "0\n"
             "\n"
         ),
     )

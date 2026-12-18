@@ -5,6 +5,7 @@ import pytest
 from pydantic import ValidationError
 
 from src.agents.intake import IntakeDraft, IntakeSession, ask_missing_fields
+from src.models.trip import Pace
 
 
 def _answers(values: list[str]):
@@ -35,13 +36,18 @@ def test_intake_session_requires_all_fields_before_validation():
         IntakeSession().validate()
 
 
-def test_conversational_intake_uses_group_size_and_one_shared_budget():
+def test_group_intake_collects_selectable_preferences():
     ask, _ = _answers([
         "Jaipur",
         "2027-02-10",
         "2027-02-13",
         "35000",
         "5",
+        "1, 4, other: bird watching",
+        "1, 3",
+        "0",
+        "1",
+        "0",
         "anniversary trip",
     ])
 
@@ -53,6 +59,11 @@ def test_conversational_intake_uses_group_size_and_one_shared_budget():
     assert trip.group_size == 5
     assert trip.travelers == []
     assert trip.total_budget_inr == Decimal("35000")
+    assert trip.interests == ["Adventure", "Religious sites", "bird watching"]
+    assert trip.dietary_needs == ["Vegetarian", "Halal"]
+    assert trip.mobility_needs == []
+    assert trip.pace == Pace.RELAXED
+    assert trip.dealbreakers == []
     assert trip.miscellaneous == {"notes": "anniversary trip"}
 
 
@@ -63,6 +74,11 @@ def test_group_size_does_not_create_individual_profiles():
         "2027-02-13",
         "70000",
         "5",
+        "",
+        "0",
+        "0",
+        "2",
+        "0",
         "",
     ])
 
@@ -88,6 +104,11 @@ def test_invalid_required_answers_are_retried_with_an_explanation():
         "40000",
         "2",
         "",
+        "0",
+        "0",
+        "2",
+        "0",
+        "",
         "",
     ])
 
@@ -108,6 +129,51 @@ def test_partial_draft_keeps_existing_values():
 
     assert "destination" not in session.missing_fields()
     assert "group_size" not in session.missing_fields()
+
+
+def test_solo_group_size_and_blank_preferences_default_to_moderate():
+    ask, _ = _answers([
+        "Goa",
+        "2027-02-10",
+        "2027-02-13",
+        "40000",
+        "1",
+        "2, 5",
+        "",
+        "",
+        "",
+        "",
+        "",
+    ])
+
+    trip = ask_missing_fields(IntakeDraft(), ask).validate()
+
+    assert trip.group_size == 1
+    assert trip.interests == ["Beaches", "Food"]
+    assert trip.dietary_needs == []
+    assert trip.pace == Pace.MODERATE
+
+
+def test_invalid_preference_selection_is_retried():
+    ask, prompts = _answers([
+        "Goa",
+        "2027-02-10",
+        "2027-02-13",
+        "40000",
+        "1",
+        "99",
+        "2",
+        "0",
+        "0",
+        "2",
+        "0",
+        "",
+    ])
+
+    trip = ask_missing_fields(IntakeDraft(), ask).validate()
+
+    assert trip.interests == ["Beaches"]
+    assert "invalid selection" in prompts[6].lower()
 
 
 def test_invalid_trip_dates_are_rejected_after_intake():

@@ -37,6 +37,8 @@ python -m app.cli plan \
 
 The traveler count is the group size. The trip uses one shared total budget; it does not ask for each person's name or individual budget. Individual traveler profiles are optional and only used when explicitly supplied.
 
+Intake also offers numbered choices for interests, dietary needs, mobility needs, pace, and dealbreakers. Choose multiple numbered interests separated by commas, use `0` or a blank answer for no dietary/mobility/dealbreaker needs, or enter `other: your text` for an unlisted preference. Solo trips prioritize close preference matching; group trips use a more varied and flexible approach.
+
 Invalid dates, budgets, traveler counts, and pace values are retried with a short explanation.
 
 Omit any fields to be prompted for them one at a time:

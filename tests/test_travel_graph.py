@@ -55,3 +55,18 @@ def test_graph_accepts_custom_llm_provider():
 
     assert result["planning_note"].startswith("TEST_PROVIDER:")
     assert result["critic_note"].startswith("TEST_PROVIDER:")
+
+
+def test_solo_trip_uses_close_preference_matching_strategy():
+    result = run_sample_trip(make_request())
+
+    assert "solo plan" in result["planning_note"].lower()
+    assert "minimize" in result["planning_note"].lower()
+
+
+def test_group_trip_uses_varied_flexible_strategy():
+    trip = make_request().model_copy(update={"group_size": 5})
+    result = run_sample_trip(trip)
+
+    assert "group plan" in result["planning_note"].lower()
+    assert "flexible" in result["planning_note"].lower()
