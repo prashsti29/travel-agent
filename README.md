@@ -31,13 +31,11 @@ python -m app.cli plan \
   --destination Jaipur \
   --start-date 2027-02-10 \
   --end-date 2027-02-13 \
-  --traveler-count 2 \
-  --traveler-name Asha \
-  --traveler-budget 25000 \
+  --traveler-count 5 \
   --total-budget 60000
 ```
 
-For multiple travelers, the CLI asks for the remaining traveler names and budgets. It then collects preferences such as interests, dietary needs, mobility needs, pace, dealbreakers, and other context.
+The traveler count is the group size. The trip uses one shared total budget; it does not ask for each person's name or individual budget. Individual traveler profiles are optional and only used when explicitly supplied.
 
 Invalid dates, budgets, traveler counts, and pace values are retried with a short explanation.
 
@@ -47,4 +45,4 @@ Omit any fields to be prompted for them one at a time:
 python -m app.cli plan --destination Jaipur
 ```
 
-The current intake supports one to six travelers. Flight, stay, activity, and booking implementations remain mock-only.
+The current intake supports groups of one to six. Group size is passed to accommodation and dining searches so real tools can later account for room occupancy and party size. Current mock tools return fixed sample options. Flight, stay, activity, and booking implementations remain mock-only.

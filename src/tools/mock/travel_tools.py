@@ -19,8 +19,14 @@ class MockFlightTool:
 
 
 class MockStayTool:
-    def search(self, destination: str, budget_inr: float) -> list[StayOption]:
+    def search(
+        self,
+        destination: str,
+        budget_inr: float,
+        group_size: int,
+    ) -> list[StayOption]:
         del budget_inr
+        del group_size
         return [
             StayOption(
                 name=f"Mock Hotel {destination}",
@@ -57,8 +63,9 @@ class MockActivityTool:
 
 
 class MockDiningTool:
-    def search(self, destination: str) -> list[DiningOption]:
+    def search(self, destination: str, party_size: int) -> list[DiningOption]:
         del destination
+        del party_size
         return [
             DiningOption(
                 name="The Local Table",
