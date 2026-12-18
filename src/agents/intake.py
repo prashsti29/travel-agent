@@ -29,6 +29,7 @@ class IntakeDraft(BaseModel):
     start_date: date | None = None
     end_date: date | None = None
     total_budget_inr: Decimal | None = Field(default=None, gt=0)
+    group_size: int | None = Field(default=None, ge=1, le=6)
     travelers: list[TravelerDraft] = Field(default_factory=list)
     miscellaneous: dict[str, JsonValue] | None = None
 
@@ -47,14 +48,11 @@ class IntakeSession:
             missing.append("end_date")
         if self.draft.total_budget_inr is None:
             missing.append("total_budget_inr")
-        if not self.draft.travelers:
-            missing.append("travelers")
-        else:
-            for index, traveler in enumerate(self.draft.travelers, start=1):
-                if not traveler.name:
-                    missing.append(f"traveler_{index}_name")
-                if traveler.budget_inr is None:
-                    missing.append(f"traveler_{index}_budget_inr")
+        if self.draft.group_size is None:
+            missing.append("group_size")
+        for index, traveler in enumerate(self.draft.travelers, start=1):
+            if not traveler.name:
+                missing.append(f"traveler_{index}_name")
         return missing
 
     def validate(self) -> TripRequest:
@@ -80,6 +78,7 @@ class IntakeSession:
             start_date=self.draft.start_date,
             end_date=self.draft.end_date,
             travelers=travelers,
+            group_size=self.draft.group_size,
             total_budget_inr=self.draft.total_budget_inr,
             miscellaneous=self.draft.miscellaneous,
         )
@@ -130,13 +129,13 @@ def ask_missing_fields(
         "start_date": ("Start date (YYYY-MM-DD)", date.fromisoformat),
         "end_date": ("End date (YYYY-MM-DD)", date.fromisoformat),
         "total_budget_inr": ("Total trip budget in INR", _parse_positive_decimal),
+        "group_size": ("Number of people traveling together (1-6)", _parse_traveler_count),
     }
 
     while session.missing_fields():
         field = session.missing_fields()[0]
-        if field == "travelers":
-            count = int(_ask_value(ask, "Number of travelers (1-6)", _parse_traveler_count))
-            draft.travelers = [TravelerDraft() for _ in range(count)]
+        if field == "group_size":
+            draft.group_size = _ask_value(ask, "Group size (1-6)", _parse_traveler_count)
             continue
 
         if field.startswith("traveler_"):
@@ -146,7 +145,7 @@ def ask_missing_fields(
             traveler = draft.travelers[traveler_index]
             if traveler_field == "name":
                 traveler.name = str(_ask_value(ask, f"Traveler {traveler_index + 1} name", str))
-            else:
+            elif traveler_field == "budget_inr":
                 traveler.budget_inr = Decimal(
                     str(_ask_value(ask, f"Traveler {traveler_index + 1} budget in INR", _parse_positive_decimal))
                 )
@@ -164,7 +163,7 @@ def ask_missing_fields(
         )
 
     allocated_budget = sum(
-        (traveler.budget_inr for traveler in draft.travelers),
+        (traveler.budget_inr or Decimal("0") for traveler in draft.travelers),
         Decimal("0"),
     )
     while draft.total_budget_inr < allocated_budget:
