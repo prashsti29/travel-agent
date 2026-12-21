@@ -48,7 +48,3 @@ python -m app.cli plan --destination Jaipur
 ```
 
 The current intake supports groups of one to six. Group size is passed to accommodation and dining searches so real tools can later account for room occupancy and party size. Current mock tools return fixed sample options. Flight, stay, activity, and booking implementations remain mock-only.
-
-The planned initial data sources and attribution requirements for Milestone 3
-are documented in [DATA_SOURCES.md](DATA_SOURCES.md). Retrieval is not yet
-implemented.
