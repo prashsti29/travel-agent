@@ -15,7 +15,7 @@ def _apply_mock_mode(mode: MockFaultMode) -> None:
 
 
 class MockFlightTool:
-    def __init__(self, mode: MockFaultMode = "normal") -> None:
+    def __init__(self, mode: MockFaultMode) -> None:
         self.mode = mode
 
     def search(
@@ -46,7 +46,7 @@ class MockFlightTool:
 
 
 class MockStayTool:
-    def __init__(self, mode: MockFaultMode = "normal") -> None:
+    def __init__(self, mode: MockFaultMode) -> None:
         self.mode = mode
 
     def search(
@@ -78,7 +78,7 @@ class MockStayTool:
 
 
 class MockActivityTool:
-    def __init__(self, mode: MockFaultMode = "normal") -> None:
+    def __init__(self, mode: MockFaultMode) -> None:
         self.mode = mode
 
     def search(self, destination: str, broadening_level: int = 0) -> list[Activity]:
@@ -108,7 +108,7 @@ class MockActivityTool:
 
 
 class MockDiningTool:
-    def __init__(self, mode: MockFaultMode = "normal") -> None:
+    def __init__(self, mode: MockFaultMode) -> None:
         self.mode = mode
 
     def search(
