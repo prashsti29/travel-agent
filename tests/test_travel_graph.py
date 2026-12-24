@@ -1,12 +1,18 @@
 from datetime import date
 
-from src.graph.travel_graph import build_travel_graph, run_sample_trip
+from src.graph.travel_graph import (
+    MAX_SEARCH_ATTEMPTS,
+    _search_with_broadening,
+    build_travel_graph,
+    run_sample_trip,
+)
 from src.models.trip import TripRequest
 
 
 def make_request():
     return TripRequest.model_validate(
         {
+            "origin": "Mumbai",
             "destination": "Goa",
             "start_date": date(2027, 1, 10),
             "end_date": date(2027, 1, 13),
@@ -37,10 +43,12 @@ def test_sample_trip_runs_without_approval():
     assert result["itinerary"] is not None
     assert result["booking_confirmed"] is False
     assert result["specialist_results_ready"] is True
-    assert len(result["flight_options"]) == 1
-    assert len(result["stay_options"]) == 1
-    assert len(result["activities"]) == 2
-    assert len(result["dining_options"]) == 1
+    assert len(result["flight_options"]) == 3
+    assert len(result["stay_options"]) == 3
+    assert len(result["activities"]) == 5
+    assert len(result["dining_options"]) == 5
+    assert {status.attempts for status in result["search_status"].values()} == {3}
+    assert all(status.status == "success" for status in result["search_status"].values())
 
 
 def test_approved_sample_trip_is_confirmed():
@@ -55,6 +63,68 @@ def test_graph_accepts_custom_llm_provider():
 
     assert result["planning_note"].startswith("TEST_PROVIDER:")
     assert result["critic_note"].startswith("TEST_PROVIDER:")
+
+
+def test_search_broadens_until_minimum_options_are_returned():
+    levels: list[int] = []
+
+    def search(level: int) -> list[str]:
+        levels.append(level)
+        return ["option"] * (level + 1)
+
+    options, status = _search_with_broadening(
+        search,
+        minimum_options=3,
+        broadenings=["step 1", "step 2"],
+    )
+
+    assert levels == [0, 1, 2]
+    assert len(options) == 3
+    assert status.status == "success"
+    assert status.attempts == MAX_SEARCH_ATTEMPTS
+    assert status.broadened_with == ["step 1", "step 2"]
+
+
+def test_search_stops_early_when_threshold_is_met():
+    levels: list[int] = []
+
+    def search(level: int) -> list[str]:
+        levels.append(level)
+        return ["one", "two"]
+
+    _, status = _search_with_broadening(search, minimum_options=2, broadenings=[])
+
+    assert levels == [0]
+    assert status.attempts == 1
+
+
+def test_search_reports_failure_after_three_exceptions():
+    levels: list[int] = []
+
+    def search(level: int) -> list[str]:
+        levels.append(level)
+        raise TimeoutError("mock timeout")
+
+    options, status = _search_with_broadening(search, minimum_options=3, broadenings=[])
+
+    assert options == []
+    assert levels == [0, 1, 2]
+    assert status.status == "failed"
+    assert status.attempts == 3
+    assert "mock timeout" in (status.error or "")
+
+
+def test_search_reports_insufficient_after_three_empty_results():
+    options, status = _search_with_broadening(
+        lambda _level: [],
+        minimum_options=3,
+        broadenings=["step 1", "step 2"],
+    )
+
+    assert options == []
+    assert status.status == "insufficient"
+    assert status.attempts == 3
+    assert status.returned_options == 0
 
 
 def test_solo_trip_uses_close_preference_matching_strategy():

@@ -1,6 +1,7 @@
 from datetime import timedelta
 from decimal import Decimal
-from typing import TypedDict
+from operator import or_
+from typing import Annotated, Callable, TypeVar, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
@@ -13,6 +14,7 @@ from src.models.trip import (
     DiningOption,
     FlightOption,
     Itinerary,
+    SearchStatus,
     StayOption,
     TripRequest,
 )
@@ -30,14 +32,53 @@ class TravelGraphState(TypedDict, total=False):
     stay_options: list[StayOption]
     activities: list[Activity]
     dining_options: list[DiningOption]
+    search_status: Annotated[dict[str, SearchStatus], or_]
     specialist_results_ready: bool
     budget: BudgetReport
     issues: list[CriticIssue]
     planning_note: str
     critic_note: str
-    itinerary: Itinerary
+    itinerary: Itinerary | None
     approved: bool
     booking_confirmed: bool
+
+
+T = TypeVar("T")
+MAX_SEARCH_ATTEMPTS = 3
+
+
+def _search_with_broadening(
+    search: Callable[[int], list[T]],
+    minimum_options: int,
+    broadenings: list[str],
+) -> tuple[list[T], SearchStatus]:
+    options: list[T] = []
+    error: str | None = None
+    attempts = 0
+
+    for attempt in range(MAX_SEARCH_ATTEMPTS):
+        attempts += 1
+        try:
+            options = search(attempt)
+            error = None
+        except Exception as exc:
+            error = f"{type(exc).__name__}: {exc}"
+
+        if len(options) >= minimum_options:
+            break
+
+    status = "success" if len(options) >= minimum_options else "insufficient"
+    if error is not None and not options:
+        status = "failed"
+
+    return options, SearchStatus(
+        status=status,
+        attempts=attempts,
+        minimum_options=minimum_options,
+        returned_options=len(options),
+        broadened_with=broadenings[: max(attempts - 1, 0)],
+        error=error,
+    )
 
 
 def build_travel_graph(llm_provider: LLMProvider | None = None):
@@ -72,52 +113,85 @@ def build_travel_graph(llm_provider: LLMProvider | None = None):
 
     def find_flights(state: TravelGraphState) -> TravelGraphState:
         trip = state["trip_request"]
-        origin = "Mumbai"
-        options = flight_tool.search(origin, trip.destination)
-        return {"flight_options": options}
+        options, status = _search_with_broadening(
+            lambda level: flight_tool.search(
+                trip.origin,
+                trip.destination,
+                trip.start_date,
+                trip.end_date,
+                level,
+            ),
+            minimum_options=3,
+            broadenings=[
+                "included additional flight itinerary combinations",
+                "included itineraries with layovers",
+            ],
+        )
+        return {"flight_options": options, "search_status": {"flights": status}}
 
     def find_stays(state: TravelGraphState) -> TravelGraphState:
         trip = state["trip_request"]
-        options = stay_tool.search(
-            trip.destination,
-            float(trip.total_budget_inr),
-            trip.group_size,
+        options, status = _search_with_broadening(
+            lambda level: stay_tool.search(
+                trip.destination,
+                float(trip.total_budget_inr),
+                trip.group_size,
+                trip.start_date,
+                trip.end_date,
+                level,
+            ),
+            minimum_options=3,
+            broadenings=[
+                "expanded accommodation search to nearby areas",
+                "included lower-rated accommodation options",
+            ],
         )
-        return {"stay_options": options}
+        return {"stay_options": options, "search_status": {"stays": status}}
 
     def find_activities(state: TravelGraphState) -> TravelGraphState:
         trip = state["trip_request"]
-        options = activity_tool.search(trip.destination)
-        return {"activities": options}
+        options, status = _search_with_broadening(
+            lambda level: activity_tool.search(trip.destination, level),
+            minimum_options=5,
+            broadenings=[
+                "expanded beyond the closest interest categories",
+                "expanded activity search to nearby areas",
+            ],
+        )
+        return {"activities": options, "search_status": {"activities": status}}
 
     def find_dining(state: TravelGraphState) -> TravelGraphState:
         trip = state["trip_request"]
-        options = dining_tool.search(trip.destination, trip.group_size)
-        return {"dining_options": options}
+        options, status = _search_with_broadening(
+            lambda level: dining_tool.search(trip.destination, trip.group_size, level),
+            minimum_options=5,
+            broadenings=[
+                "expanded beyond the closest cuisine matches",
+                "expanded dining search to nearby areas",
+            ],
+        )
+        return {"dining_options": options, "search_status": {"dining": status}}
 
     def merge_specialists(state: TravelGraphState) -> TravelGraphState:
-        required_results = (
-            state.get("flight_options"),
-            state.get("stay_options"),
-            state.get("activities"),
-            state.get("dining_options"),
+        statuses = state.get("search_status", {})
+        ready = all(
+            statuses.get(tool) is not None and statuses[tool].status == "success"
+            for tool in ("flights", "stays", "activities", "dining")
         )
-        if any(result is None or len(result) == 0 for result in required_results):
-            raise RuntimeError("One or more specialist branches did not return results")
-        return {"specialist_results_ready": True}
+        return {"specialist_results_ready": ready}
 
     def calculate_budget(state: TravelGraphState) -> TravelGraphState:
         trip = state["trip_request"]
-        flight = state["flight_options"][0]
-        stay = state["stay_options"][0]
+        flights = state.get("flight_options", [])
+        stays = state.get("stay_options", [])
         night_count = max((trip.end_date - trip.start_date).days, 1)
         activity_cost = sum(
             (activity.cost_inr for activity in state["activities"]),
             Decimal("0"),
         )
         estimated = (
-            flight.price_inr
-            + (stay.price_per_night_inr * night_count)
+            (flights[0].price_inr if flights else Decimal("0"))
+            + ((stays[0].price_per_night_inr * night_count) if stays else Decimal("0"))
             + activity_cost
         )
 
@@ -140,6 +214,20 @@ def build_travel_graph(llm_provider: LLMProvider | None = None):
                 )
             )
 
+        for tool, status in state.get("search_status", {}).items():
+            if status.status != "success":
+                issues.append(
+                    CriticIssue(
+                        category="search",
+                        description=(
+                            f"{tool.title()} search returned {status.returned_options} of "
+                            f"{status.minimum_options} requested options after "
+                            f"{status.attempts} attempts."
+                        ),
+                        severity="warning",
+                    )
+                )
+
         prompt = "Critic: review the feasibility, budget, and itinerary constraints"
         return {
             "issues": issues,
@@ -156,10 +244,15 @@ def build_travel_graph(llm_provider: LLMProvider | None = None):
             day = trip.start_date + timedelta(days=day_index)
             days.append(DayPlan(date=day, activities=[], dining=dining))
 
+        flights = state.get("flight_options", [])
+        stays = state.get("stay_options", [])
+        if not flights or not stays:
+            return {"itinerary": None}
+
         itinerary = Itinerary(
             trip=trip,
-            flight=state["flight_options"][0],
-            stay=state["stay_options"][0],
+            flight=flights[0],
+            stay=stays[0],
             days=days,
         )
         del activities

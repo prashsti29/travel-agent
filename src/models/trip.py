@@ -68,6 +68,7 @@ class Traveler(BaseModel):
 class TripRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    origin: str = Field(min_length=1, max_length=150)
     destination: str = Field(min_length=1, max_length=150)
     start_date: date
     end_date: date
@@ -86,6 +87,7 @@ class TripRequest(BaseModel):
     @classmethod
     def collect_miscellaneous(cls, data: object) -> object:
         known_fields = {
+            "origin",
             "destination",
             "start_date",
             "end_date",
@@ -213,3 +215,14 @@ class CriticIssue(BaseModel):
     description: str = Field(min_length=1)
     severity: str = Field(pattern="^(info|warning|error)$")
     affected_day: Optional[date] = None
+
+
+class SearchStatus(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: str = Field(pattern="^(success|insufficient|failed)$")
+    attempts: int = Field(ge=0, le=3)
+    minimum_options: int = Field(gt=0)
+    returned_options: int = Field(ge=0)
+    broadened_with: list[str] = Field(default_factory=list)
+    error: Optional[str] = None
