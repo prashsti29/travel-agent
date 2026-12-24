@@ -29,6 +29,7 @@ Supply all known fields as options:
 ```bash
 python -m app.cli plan \
   --destination Jaipur \
+  --origin Mumbai \
   --start-date 2027-02-10 \
   --end-date 2027-02-13 \
   --traveler-count 5 \
@@ -47,4 +48,4 @@ Omit any required fields to be prompted for them one at a time. At the preferenc
 python -m app.cli plan --destination Jaipur
 ```
 
-The current intake supports groups of one to six. Group size is passed to accommodation and dining searches so real tools can later account for room occupancy and party size. Current mock tools return fixed sample options. Flight, stay, activity, and booking implementations remain mock-only.
+The current intake supports groups of one to six. Required search inputs are collected before the graph runs: flights need origin, destination, and dates; stays need destination, dates, group size, and budget; activities and dining need a destination. Searches run in parallel. Each mock search makes up to three total attempts, progressively broadening results when it returns fewer than the target (3 flights, 3 stays, 5 activities, and 5 dining options). The structured graph result includes per-tool status, attempt count, and any broadening applied. Flight, stay, activity, and booking implementations remain mock-only.
