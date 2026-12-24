@@ -1,0 +1,82 @@
+[
+  {
+    "id": "solo-goa-beach",
+    "trip": {
+      "origin": "Mumbai",
+      "destination": "Goa",
+      "start_date": "2027-01-10",
+      "end_date": "2027-01-13",
+      "group_size": 1,
+      "total_budget_inr": "40000.00",
+      "interests": ["Beaches", "Food"],
+      "dietary_needs": [],
+      "mobility_needs": [],
+      "pace": "relaxed",
+      "dealbreakers": []
+    }
+  },
+  {
+    "id": "group-jaipur-culture",
+    "trip": {
+      "origin": "Delhi",
+      "destination": "Jaipur",
+      "start_date": "2027-02-10",
+      "end_date": "2027-02-13",
+      "group_size": 5,
+      "total_budget_inr": "60000.00",
+      "interests": ["Culture and history", "Shopping"],
+      "dietary_needs": ["Vegetarian"],
+      "mobility_needs": [],
+      "pace": "moderate",
+      "dealbreakers": ["Crowds"]
+    }
+  },
+  {
+    "id": "family-kochi-food",
+    "trip": {
+      "origin": "Bengaluru",
+      "destination": "Kochi",
+      "start_date": "2027-03-05",
+      "end_date": "2027-03-08",
+      "group_size": 4,
+      "total_budget_inr": "55000.00",
+      "interests": ["Food", "Nature"],
+      "dietary_needs": ["Halal"],
+      "mobility_needs": ["Limited walking"],
+      "pace": "relaxed",
+      "dealbreakers": ["Adventure activities"]
+    }
+  },
+  {
+    "id": "anniversary-rishikesh",
+    "trip": {
+      "origin": "Delhi",
+      "destination": "Rishikesh",
+      "start_date": "2027-04-12",
+      "end_date": "2027-04-15",
+      "group_size": 2,
+      "total_budget_inr": "35000.00",
+      "interests": ["Religious sites", "Nature"],
+      "dietary_needs": ["Jain"],
+      "mobility_needs": ["Step-free access"],
+      "pace": "relaxed",
+      "dealbreakers": ["Early starts", "Nightlife"]
+    }
+  },
+  {
+    "id": "budget-solo-varanasi",
+    "trip": {
+      "origin": "Mumbai",
+      "destination": "Varanasi",
+      "start_date": "2027-06-08",
+      "end_date": "2027-06-11",
+      "group_size": 1,
+      "total_budget_inr": "18000.00",
+      "interests": ["Culture and history", "Religious sites"],
+      "dietary_needs": ["Vegetarian"],
+      "mobility_needs": [],
+      "pace": "moderate",
+      "dealbreakers": ["Long transfers"]
+    }
+  }
+]
