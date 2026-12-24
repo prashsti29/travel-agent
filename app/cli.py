@@ -51,7 +51,7 @@ def sample(
 ) -> None:
     """Run one complete sample trip through the mock LangGraph workflow."""
     trip_request = create_goa_sample()
-    result = run_sample_trip(trip_request, approved=approved)
+    result = run_sample_trip(trip_request, "normal", approved=approved)
 
     console.print("[bold]Travel Planning Sample[/bold]")
     console.print(f"Destination: {trip_request.destination}")
@@ -113,7 +113,7 @@ def plan(
         lambda prompt: typer.prompt(prompt, default="", show_default=False),
     )
     trip_request = session.validate()
-    result = run_sample_trip(trip_request)
+    result = run_sample_trip(trip_request, "normal")
 
     console.print("[bold]Mock Trip Plan[/bold]")
     console.print(f"Destination: {trip_request.destination}")
