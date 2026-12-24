@@ -9,6 +9,7 @@ from src.models.trip import BudgetReport, Pace, Traveler, TripRequest
 
 def make_request(**overrides):
     data = {
+        "origin": "Mumbai",
         "destination": "Goa",
         "start_date": date(2027, 1, 10),
         "end_date": date(2027, 1, 13),

@@ -25,6 +25,7 @@ class TravelerDraft(BaseModel):
 class IntakeDraft(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
+    origin: str | None = None
     destination: str | None = None
     start_date: date | None = None
     end_date: date | None = None
@@ -45,6 +46,8 @@ class IntakeSession:
 
     def missing_fields(self) -> list[str]:
         missing: list[str] = []
+        if not self.draft.origin:
+            missing.append("origin")
         if not self.draft.destination:
             missing.append("destination")
         if self.draft.start_date is None:
@@ -79,6 +82,7 @@ class IntakeSession:
             for traveler in self.draft.travelers
         ]
         return TripRequest(
+            origin=self.draft.origin,
             destination=self.draft.destination,
             start_date=self.draft.start_date,
             end_date=self.draft.end_date,
@@ -135,6 +139,7 @@ def ask_missing_fields(
     session = IntakeSession(draft)
 
     required_prompts: dict[str, tuple[str, Callable[[str], object]]] = {
+        "origin": ("Starting city / origin", str),
         "destination": ("Destination", str),
         "start_date": ("Start date (YYYY-MM-DD)", date.fromisoformat),
         "end_date": ("End date (YYYY-MM-DD)", date.fromisoformat),

@@ -23,6 +23,7 @@ def main() -> None:
 def create_goa_sample() -> TripRequest:
     return TripRequest.model_validate(
         {
+            "origin": "Mumbai",
             "destination": "Goa",
             "start_date": date(2027, 1, 10),
             "end_date": date(2027, 1, 13),
@@ -78,6 +79,7 @@ def sample(
 
 @app.command()
 def plan(
+    origin: str | None = typer.Option(None, "--origin"),
     destination: str | None = typer.Option(None, "--destination"),
     start_date: date | None = typer.Option(None, "--start-date"),
     end_date: date | None = typer.Option(None, "--end-date"),
@@ -97,6 +99,7 @@ def plan(
         )
 
     draft = IntakeDraft(
+        origin=origin,
         destination=destination,
         start_date=start_date,
         end_date=end_date,
@@ -114,6 +117,7 @@ def plan(
 
     console.print("[bold]Mock Trip Plan[/bold]")
     console.print(f"Destination: {trip_request.destination}")
+    console.print(f"Origin: {trip_request.origin}")
     console.print(f"Dates: {trip_request.start_date} to {trip_request.end_date}")
     console.print(f"Group size: {trip_request.group_size}")
     console.print(f"Planning approach: {result['planning_note']}")
@@ -124,8 +128,13 @@ def plan(
     console.print(f"Dealbreakers: {', '.join(trip_request.dealbreakers) or 'none specified'}")
     if trip_request.travelers:
         console.print(f"Named traveler profiles: {', '.join(traveler.name for traveler in trip_request.travelers)}")
-    console.print(f"Flight option: {result['flight_options'][0].origin} -> {result['flight_options'][0].destination}")
-    console.print(f"Stay option: {result['stay_options'][0].name}")
+    if result["flight_options"]:
+        console.print(
+            f"Flight option: {result['flight_options'][0].origin} -> "
+            f"{result['flight_options'][0].destination}"
+        )
+    if result["stay_options"]:
+        console.print(f"Stay option: {result['stay_options'][0].name}")
     console.print(
         "Activity options (not scheduled yet): "
         + ", ".join(activity.name for activity in result["activities"])
@@ -134,6 +143,12 @@ def plan(
         "Dining options: "
         + ", ".join(option.name for option in result["dining_options"])
     )
+    for tool_name, status in result["search_status"].items():
+        console.print(
+            f"{tool_name.title()} search: {status.status} "
+            f"({status.returned_options}/{status.minimum_options} options, "
+            f"{status.attempts} attempt(s))"
+        )
     budget = result["budget"]
     console.print(
         f"Estimated cost: INR {budget.total_estimated_inr} / "

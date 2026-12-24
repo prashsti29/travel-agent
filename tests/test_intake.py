@@ -23,6 +23,7 @@ def test_missing_fields_are_reported_one_by_one():
     session = IntakeSession()
 
     assert session.missing_fields() == [
+        "origin",
         "destination",
         "start_date",
         "end_date",
@@ -38,6 +39,7 @@ def test_intake_session_requires_all_fields_before_validation():
 
 def test_group_intake_collects_selectable_preferences():
     ask, _ = _answers([
+        "Mumbai",
         "Jaipur",
         "2027-02-10",
         "2027-02-13",
@@ -55,6 +57,7 @@ def test_group_intake_collects_selectable_preferences():
     trip = session.validate()
 
     assert trip.destination == "Jaipur"
+    assert trip.origin == "Mumbai"
     assert trip.start_date == date(2027, 2, 10)
     assert trip.group_size == 5
     assert trip.travelers == []
@@ -69,6 +72,7 @@ def test_group_intake_collects_selectable_preferences():
 
 def test_group_size_does_not_create_individual_profiles():
     ask, _ = _answers([
+        "Mumbai",
         "Goa",
         "2027-02-10",
         "2027-02-13",
@@ -97,6 +101,7 @@ def test_group_size_does_not_create_individual_profiles():
 
 def test_invalid_required_answers_are_retried_with_an_explanation():
     ask, prompts = _answers([
+        "Mumbai",
         "Goa",
         "not-a-date",
         "2027-02-10",
@@ -115,7 +120,7 @@ def test_invalid_required_answers_are_retried_with_an_explanation():
     trip = ask_missing_fields(IntakeDraft(), ask).validate()
 
     assert trip.start_date == date(2027, 2, 10)
-    assert "invalid" in prompts[2].lower()
+    assert "invalid" in prompts[3].lower()
 
 
 def test_partial_draft_keeps_existing_values():
@@ -133,6 +138,7 @@ def test_partial_draft_keeps_existing_values():
 
 def test_solo_group_size_and_blank_preferences_default_to_moderate():
     ask, _ = _answers([
+        "Mumbai",
         "Goa",
         "2027-02-10",
         "2027-02-13",
@@ -156,6 +162,7 @@ def test_solo_group_size_and_blank_preferences_default_to_moderate():
 
 def test_invalid_preference_selection_is_retried():
     ask, prompts = _answers([
+        "Mumbai",
         "Goa",
         "2027-02-10",
         "2027-02-13",
@@ -173,11 +180,12 @@ def test_invalid_preference_selection_is_retried():
     trip = ask_missing_fields(IntakeDraft(), ask).validate()
 
     assert trip.interests == ["Beaches"]
-    assert "invalid selection" in prompts[6].lower()
+    assert "invalid selection" in prompts[7].lower()
 
 
 def test_invalid_trip_dates_are_rejected_after_intake():
     draft = IntakeDraft(
+        origin="Mumbai",
         destination="Goa",
         start_date=date(2027, 2, 13),
         end_date=date(2027, 2, 10),

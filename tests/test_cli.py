@@ -21,6 +21,7 @@ def test_plan_command_accepts_blank_optional_answers():
         app,
         ["plan", "--destination", "Jaipur", "--traveler-count", "5"],
         input=(
+            "Mumbai\n"
             "2027-02-10\n"
             "2027-02-13\n"
             "35000\n"
