@@ -1,10 +1,23 @@
 from datetime import date
 from decimal import Decimal
+from typing import Literal
 
 from src.models.trip import Activity, DiningOption, FlightOption, StayOption
 
+MockFaultMode = Literal["normal", "empty", "timeout", "malformed"]
+
+
+def _apply_mock_mode(mode: MockFaultMode) -> None:
+    if mode == "timeout":
+        raise TimeoutError("mock provider timed out")
+    if mode == "malformed":
+        raise ValueError("mock provider returned malformed data")
+
 
 class MockFlightTool:
+    def __init__(self, mode: MockFaultMode = "normal") -> None:
+        self.mode = mode
+
     def search(
         self,
         origin: str,
@@ -13,6 +26,9 @@ class MockFlightTool:
         end_date: date,
         broadening_level: int = 0,
     ) -> list[FlightOption]:
+        _apply_mock_mode(self.mode)
+        if self.mode == "empty":
+            return []
         del end_date
         count = broadening_level + 1
         return [
@@ -30,6 +46,9 @@ class MockFlightTool:
 
 
 class MockStayTool:
+    def __init__(self, mode: MockFaultMode = "normal") -> None:
+        self.mode = mode
+
     def search(
         self,
         destination: str,
@@ -39,6 +58,9 @@ class MockStayTool:
         end_date: date,
         broadening_level: int = 0,
     ) -> list[StayOption]:
+        _apply_mock_mode(self.mode)
+        if self.mode == "empty":
+            return []
         del budget_inr
         del group_size
         areas = ["City Center", "Old Town", "Beachfront"]
@@ -56,7 +78,14 @@ class MockStayTool:
 
 
 class MockActivityTool:
+    def __init__(self, mode: MockFaultMode = "normal") -> None:
+        self.mode = mode
+
     def search(self, destination: str, broadening_level: int = 0) -> list[Activity]:
+        _apply_mock_mode(self.mode)
+        if self.mode == "empty":
+            return []
+        del destination
         categories = [
             ("Old Quarter Walk", "culture", "City Center", 120, "600.00"),
             ("Sunset Viewpoint", "sightseeing", "Coastal Road", 90, "300.00"),
@@ -79,12 +108,18 @@ class MockActivityTool:
 
 
 class MockDiningTool:
+    def __init__(self, mode: MockFaultMode = "normal") -> None:
+        self.mode = mode
+
     def search(
         self,
         destination: str,
         party_size: int | None = None,
         broadening_level: int = 0,
     ) -> list[DiningOption]:
+        _apply_mock_mode(self.mode)
+        if self.mode == "empty":
+            return []
         del destination
         del party_size
         restaurants = [
