@@ -1,92 +1,214 @@
+from dataclasses import dataclass, field
 from decimal import Decimal
+from typing import Iterable, Mapping, TypeVar
 
 from src.models.trip import Activity, DiningOption, FlightOption, StayOption, TripRequest
 
 
-def rank_flights(options: list[FlightOption], trip: TripRequest) -> list[FlightOption]:
-    dealbreakers = {value.lower() for value in trip.dealbreakers}
+@dataclass(frozen=True)
+class ScoreComponent:
+    reason: str
+    points: float
 
-    def score(option: FlightOption) -> tuple[int, int, Decimal, str]:
-        hard_layover = "layovers" in dealbreakers or "long transfers" in dealbreakers
-        layover_penalty = option.layovers if hard_layover else 0
-        departure_hour = int(option.departure.split("T")[-1].split(":")[0])
-        early_penalty = 1 if "early starts" in dealbreakers and departure_hour < 9 else 0
-        return (
-            -layover_penalty - early_penalty,
-            -option.duration_minutes,
-            -option.price_inr,
-            option.departure,
+
+@dataclass(frozen=True)
+class RankedOption:
+    option: object
+    score: float
+    components: tuple[ScoreComponent, ...]
+
+
+@dataclass
+class RankingProfile:
+    """Generic explicit/learned preference weights. No destination or pace assumptions."""
+
+    feature_bonuses: dict[str, float] = field(default_factory=dict)
+    feature_penalties: dict[str, float] = field(default_factory=dict)
+    hard_exclusions: tuple[str, ...] = ()
+
+
+T = TypeVar("T")
+
+
+def _normalize(value: object) -> str:
+    return " ".join(str(value).lower().replace("_", " ").split())
+
+
+def build_explicit_profile(trip: TripRequest) -> RankingProfile:
+    bonuses: dict[str, float] = {}
+
+    for interest in trip.interests:
+        key = _normalize(interest)
+        if key:
+            bonuses[key] = 20.0
+
+    for diet in trip.dietary_needs:
+        key = _normalize(diet)
+        if key:
+            bonuses[key] = 15.0
+
+    exclusions = tuple(
+        normalized
+        for dealbreaker in trip.dealbreakers
+        if (normalized := _normalize(dealbreaker))
+    )
+    return RankingProfile(feature_bonuses=bonuses, hard_exclusions=exclusions)
+
+
+def _score(
+    features: Iterable[str],
+    searchable_text: Iterable[str],
+    profile: RankingProfile,
+) -> tuple[float, tuple[ScoreComponent, ...]]:
+    normalized_features = {_normalize(feature) for feature in features}
+    normalized_text = " ".join(_normalize(value) for value in searchable_text)
+    components: list[ScoreComponent] = []
+
+    for exclusion in profile.hard_exclusions:
+        matched = exclusion in normalized_text or exclusion in normalized_features
+        if matched:
+            components.append(ScoreComponent(f"hard exclusion matched: {exclusion}", -100.0))
+
+    for feature, points in profile.feature_penalties.items():
+        normalized_feature = _normalize(feature)
+        if normalized_feature in normalized_text or normalized_feature in normalized_features:
+            components.append(ScoreComponent(f"learned penalty: {feature}", points))
+
+    for feature, points in profile.feature_bonuses.items():
+        normalized_feature = _normalize(feature)
+        if normalized_feature in normalized_text or normalized_feature in normalized_features:
+            components.append(ScoreComponent(f"matched preference: {feature}", points))
+
+    total = sum(component.points for component in components)
+    return total, tuple(components)
+
+
+def rank_with_profile(
+    options: Iterable[T],
+    profile: RankingProfile,
+    feature_factory,
+) -> list[T]:
+    ranked: list[RankedOption] = []
+
+    for option in options:
+        features, text = feature_factory(option)
+        score, components = _score(features, text, profile)
+        ranked.append(RankedOption(option=option, score=score, components=components))
+
+    ranked.sort(key=lambda result: (result.score, str(result.option)), reverse=True)
+    return [result.option for result in ranked]
+
+
+def rank_flights(
+    options: list[FlightOption],
+    trip: TripRequest,
+    profile: RankingProfile | None = None,
+) -> list[FlightOption]:
+    active_profile = profile or build_explicit_profile(trip)
+
+    def features(option: FlightOption) -> tuple[Iterable[str], Iterable[str]]:
+        feature_keys = (
+            f"origin:{option.origin}",
+            f"destination:{option.destination}",
+            f"layovers:{option.layovers}",
+            f"duration_minutes:{option.duration_minutes}",
+            f"price_inr:{option.price_inr}",
         )
+        text = (
+            option.origin,
+            option.destination,
+            option.departure,
+            option.arrival,
+        )
+        return feature_keys, text
 
-    return sorted(options, key=score, reverse=True)
+    return rank_with_profile(options, active_profile, features)
 
 
 def rank_stays(
     options: list[StayOption],
     trip: TripRequest,
+    profile: RankingProfile | None = None,
 ) -> list[StayOption]:
+    active_profile = profile or build_explicit_profile(trip)
     night_count = max((trip.end_date - trip.start_date).days, 1)
 
-    def score(option: StayOption) -> tuple[bool, float, Decimal]:
-        within_budget = (
-            option.price_per_night_inr * night_count * trip.group_size
-            <= trip.total_budget_inr
+    eligible = [
+        option
+        for option in options
+        if option.price_per_night_inr * night_count <= trip.total_budget_inr
+    ]
+
+    def features(option: StayOption) -> tuple[Iterable[str], Iterable[str]]:
+        feature_keys = (
+            f"area:{option.area}",
+            f"rating:{option.rating or 0}",
+            f"price_per_night_inr:{option.price_per_night_inr}",
         )
-        rating = option.rating or 0.0
-        return within_budget, rating, -option.price_per_night_inr
+        text = (option.name, option.area)
+        return feature_keys, text
 
-    return sorted(options, key=score, reverse=True)
+    return rank_with_profile(eligible, active_profile, features)
 
 
-def rank_activities(options: list[Activity], trip: TripRequest) -> list[Activity]:
-    interests = {value.lower() for value in trip.interests}
-    dealbreakers = {value.lower() for value in trip.dealbreakers}
+def rank_activities(
+    options: list[Activity],
+    trip: TripRequest,
+    profile: RankingProfile | None = None,
+) -> list[Activity]:
+    active_profile = profile or build_explicit_profile(trip)
 
-    def score(option: Activity) -> tuple[int, int, Decimal, str]:
-        forbidden = "adventure activities" in dealbreakers and option.category.lower() in {
-            "adventure",
-            "trekking",
-        }
-        interest_match = sum(
-            1
-            for interest in interests
-            if interest in option.category.lower()
-            or interest in option.name.lower()
+    def features(option: Activity) -> tuple[Iterable[str], Iterable[str]]:
+        feature_keys = (
+            f"category:{option.category}",
+            f"area:{option.area}",
+            f"duration_minutes:{option.duration_minutes}",
+            f"cost_inr:{option.cost_inr}",
         )
-
-        pace_penalty = 0
-        if trip.pace.value == "relaxed" and option.duration_minutes > 120:
-            pace_penalty = -1
-        if trip.pace.value == "packed" and option.duration_minutes >= 90:
-            pace_penalty = 1
-
-        return (
-            -1 if forbidden else 1,
-            interest_match + pace_penalty,
-            -option.cost_inr,
+        text = (
             option.name,
+            option.category,
+            option.area,
         )
+        return feature_keys, text
 
-    return sorted(options, key=score, reverse=True)
+    return rank_with_profile(options, active_profile, features)
 
 
-def rank_dining(options: list[DiningOption], trip: TripRequest) -> list[DiningOption]:
-    diets = {value.lower() for value in trip.dietary_needs}
+def rank_dining(
+    options: list[DiningOption],
+    trip: TripRequest,
+    profile: RankingProfile | None = None,
+) -> list[DiningOption]:
+    active_profile = profile or build_explicit_profile(trip)
 
-    def matches_hard_diet(option: DiningOption) -> bool:
-        if not diets:
-            return True
-        suitable = {value.lower() for value in option.suitable_diets}
-        return diets.issubset(suitable) or "other" in diets
+    required_diets = {_normalize(diet) for diet in trip.dietary_needs}
 
-    eligible = [option for option in options if matches_hard_diet(option)]
+    eligible = []
+    for option in options:
+        suitable = {_normalize(diet) for diet in option.suitable_diets}
+        if not required_diets or required_diets.issubset(suitable):
+            eligible.append(option)
 
-    return sorted(
-        eligible,
-        key=lambda option: (
-            len(set(option.cuisine).intersection(diets)),
-            -option.estimated_price_per_person_inr,
-            option.name,
-        ),
-        reverse=True,
-    )
+    def features(option: DiningOption) -> tuple[Iterable[str], Iterable[str]]:
+        cuisines = tuple(f"cuisine:{cuisine}" for cuisine in option.cuisine)
+        diets = tuple(f"diet:{diet}" for diet in option.suitable_diets)
+        feature_keys = (*cuisines, *diets, f"area:{option.area}")
+        text = (*option.cuisine, *option.suitable_diets, option.name, option.area)
+        return feature_keys, text
+
+    return rank_with_profile(eligible, active_profile, features)
+
+
+def ranked_explanation(
+    options: Iterable[T],
+    profile: RankingProfile,
+    feature_factory,
+) -> list[RankedOption]:
+    ranked: list[RankedOption] = []
+    for option in options:
+        features, text = feature_factory(option)
+        score, components = _score(features, text, profile)
+        ranked.append(RankedOption(option=option, score=score, components=components))
+    ranked.sort(key=lambda result: (result.score, str(result.option)), reverse=True)
+    return ranked
