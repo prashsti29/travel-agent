@@ -2,6 +2,7 @@ from datetime import date
 
 from src.graph.travel_graph import (
     MAX_SEARCH_ATTEMPTS,
+    SearchBroadeningPlan,
     _search_with_broadening,
     build_travel_graph,
     run_sample_trip,
@@ -34,11 +35,11 @@ class TestLLMProvider:
 
 
 def test_graph_compiles():
-    assert build_travel_graph() is not None
+    assert build_travel_graph("normal") is not None
 
 
 def test_sample_trip_runs_without_approval():
-    result = run_sample_trip(make_request(), approved=False)
+    result = run_sample_trip(make_request(), "normal", approved=False)
 
     assert result["itinerary"] is not None
     assert result["booking_confirmed"] is False
@@ -52,14 +53,14 @@ def test_sample_trip_runs_without_approval():
 
 
 def test_approved_sample_trip_is_confirmed():
-    result = run_sample_trip(make_request(), approved=True)
+    result = run_sample_trip(make_request(), "normal", approved=True)
 
     assert result["approved"] is True
     assert result["booking_confirmed"] is True
 
 
 def test_graph_accepts_custom_llm_provider():
-    result = run_sample_trip(make_request(), llm_provider=TestLLMProvider())
+    result = run_sample_trip(make_request(), "normal", llm_provider=TestLLMProvider())
 
     assert result["planning_note"].startswith("TEST_PROVIDER:")
     assert result["critic_note"].startswith("TEST_PROVIDER:")
@@ -74,8 +75,12 @@ def test_search_broadens_until_minimum_options_are_returned():
 
     options, status = _search_with_broadening(
         search,
-        minimum_options=3,
-        broadenings=["step 1", "step 2"],
+        SearchBroadeningPlan(
+            tool_name="test_search",
+            state_key="test_options",
+            minimum_options=3,
+            broadening_steps=("step 1", "step 2"),
+        ),
     )
 
     assert levels == [0, 1, 2]
@@ -92,7 +97,13 @@ def test_search_stops_early_when_threshold_is_met():
         levels.append(level)
         return ["one", "two"]
 
-    _, status = _search_with_broadening(search, minimum_options=2, broadenings=[])
+    plan = SearchBroadeningPlan(
+        tool_name="test_search",
+        state_key="test_options",
+        minimum_options=2,
+        broadening_steps=(),
+    )
+    _, status = _search_with_broadening(search, plan)
 
     assert levels == [0]
     assert status.attempts == 1
@@ -105,7 +116,13 @@ def test_search_reports_failure_after_three_exceptions():
         levels.append(level)
         raise TimeoutError("mock timeout")
 
-    options, status = _search_with_broadening(search, minimum_options=3, broadenings=[])
+    plan = SearchBroadeningPlan(
+        tool_name="test_search",
+        state_key="test_options",
+        minimum_options=3,
+        broadening_steps=(),
+    )
+    options, status = _search_with_broadening(search, plan)
 
     assert options == []
     assert levels == [0, 1, 2]
@@ -115,11 +132,13 @@ def test_search_reports_failure_after_three_exceptions():
 
 
 def test_search_reports_insufficient_after_three_empty_results():
-    options, status = _search_with_broadening(
-        lambda _level: [],
+    plan = SearchBroadeningPlan(
+        tool_name="test_search",
+        state_key="test_options",
         minimum_options=3,
-        broadenings=["step 1", "step 2"],
+        broadening_steps=("step 1", "step 2"),
     )
+    options, status = _search_with_broadening(lambda _level: [], plan)
 
     assert options == []
     assert status.status == "insufficient"
@@ -128,7 +147,7 @@ def test_search_reports_insufficient_after_three_empty_results():
 
 
 def test_solo_trip_uses_close_preference_matching_strategy():
-    result = run_sample_trip(make_request())
+    result = run_sample_trip(make_request(), "normal")
 
     assert "solo plan" in result["planning_note"].lower()
     assert "minimize" in result["planning_note"].lower()
@@ -136,7 +155,7 @@ def test_solo_trip_uses_close_preference_matching_strategy():
 
 def test_group_trip_uses_varied_flexible_strategy():
     trip = make_request().model_copy(update={"group_size": 5})
-    result = run_sample_trip(trip)
+    result = run_sample_trip(trip, "normal")
 
     assert "group plan" in result["planning_note"].lower()
     assert "flexible" in result["planning_note"].lower()
