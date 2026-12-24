@@ -1,6 +1,8 @@
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from src.tools.mock import (
     MockActivityTool,
     MockDiningTool,
@@ -10,7 +12,7 @@ from src.tools.mock import (
 
 
 def test_mock_flight_tool():
-    options = MockFlightTool().search(
+    options = MockFlightTool(mode="normal").search(
         "Mumbai",
         "Goa",
         date(2027, 1, 10),
@@ -24,7 +26,7 @@ def test_mock_flight_tool():
 
 
 def test_mock_stay_tool():
-    options = MockStayTool().search(
+    options = MockStayTool(mode="normal").search(
         "Goa",
         40000,
         group_size=5,
@@ -40,14 +42,36 @@ def test_mock_stay_tool():
 
 
 def test_mock_activity_tool():
-    options = MockActivityTool().search("Goa", broadening_level=2)
+    options = MockActivityTool(mode="normal").search("Goa", broadening_level=2)
 
     assert len(options) == 5
     assert all(activity.cost_inr >= Decimal("0") for activity in options)
 
 
 def test_mock_dining_tool():
-    options = MockDiningTool().search("Goa", party_size=5, broadening_level=2)
+    options = MockDiningTool(mode="normal").search("Goa", party_size=5, broadening_level=2)
 
     assert len(options) == 5
     assert "vegetarian" in options[0].suitable_diets
+
+
+@pytest.mark.parametrize("mode", ["timeout", "malformed"])
+def test_mock_flight_tool_fault_modes(mode):
+    tool = MockFlightTool(mode=mode)
+
+    with pytest.raises((TimeoutError, ValueError)):
+        tool.search(
+            "Mumbai",
+            "Goa",
+            date(2027, 1, 10),
+            date(2027, 1, 13),
+        )
+
+
+def test_mock_flight_tool_empty_mode():
+    assert MockFlightTool(mode="empty").search(
+        "Mumbai",
+        "Goa",
+        date(2027, 1, 10),
+        date(2027, 1, 13),
+    ) == []
