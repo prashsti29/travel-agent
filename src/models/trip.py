@@ -226,3 +226,14 @@ class SearchStatus(BaseModel):
     returned_options: int = Field(ge=0)
     broadened_with: list[str] = Field(default_factory=list)
     error: Optional[str] = None
+
+
+class ToolTrace(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    tool_name: str = Field(min_length=1)
+    attempts: int = Field(ge=1, le=3)
+    returned_options: int = Field(ge=0)
+    duration_ms: float = Field(ge=0)
+    status: str = Field(pattern="^(success|insufficient|failed)$")
+    error: Optional[str] = None
