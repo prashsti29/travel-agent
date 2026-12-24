@@ -1,7 +1,8 @@
 from datetime import timedelta
 from decimal import Decimal
-from operator import or_
-from typing import Annotated, Callable, TypeVar, TypedDict
+from operator import add, or_
+from time import perf_counter
+from typing import Annotated, Callable, Literal, TypeVar, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
@@ -16,7 +17,14 @@ from src.models.trip import (
     Itinerary,
     SearchStatus,
     StayOption,
+    ToolTrace,
     TripRequest,
+)
+from src.planning.ranking import (
+    rank_activities,
+    rank_dining,
+    rank_flights,
+    rank_stays,
 )
 from src.tools.mock import (
     MockActivityTool,
@@ -33,6 +41,7 @@ class TravelGraphState(TypedDict, total=False):
     activities: list[Activity]
     dining_options: list[DiningOption]
     search_status: Annotated[dict[str, SearchStatus], or_]
+    tool_traces: Annotated[list[ToolTrace], add]
     specialist_results_ready: bool
     budget: BudgetReport
     issues: list[CriticIssue]
@@ -45,16 +54,21 @@ class TravelGraphState(TypedDict, total=False):
 
 T = TypeVar("T")
 MAX_SEARCH_ATTEMPTS = 3
+MockFaultMode = Literal["normal", "empty", "timeout", "malformed"]
 
 
 def _search_with_broadening(
     search: Callable[[int], list[T]],
     minimum_options: int,
     broadenings: list[str],
+    *,
+    tool_name: str | None = None,
+    trace_output: list[ToolTrace] | None = None,
 ) -> tuple[list[T], SearchStatus]:
     options: list[T] = []
     error: str | None = None
     attempts = 0
+    started = perf_counter()
 
     for attempt in range(MAX_SEARCH_ATTEMPTS):
         attempts += 1
@@ -71,7 +85,7 @@ def _search_with_broadening(
     if error is not None and not options:
         status = "failed"
 
-    return options, SearchStatus(
+    search_status = SearchStatus(
         status=status,
         attempts=attempts,
         minimum_options=minimum_options,
@@ -80,12 +94,29 @@ def _search_with_broadening(
         error=error,
     )
 
+    if tool_name is not None and trace_output is not None:
+        trace_output.append(
+            ToolTrace(
+                tool_name=tool_name,
+                attempts=attempts,
+                returned_options=len(options),
+                duration_ms=(perf_counter() - started) * 1000,
+                status=status,
+                error=error,
+            )
+        )
 
-def build_travel_graph(llm_provider: LLMProvider | None = None):
-    flight_tool = MockFlightTool()
-    stay_tool = MockStayTool()
-    activity_tool = MockActivityTool()
-    dining_tool = MockDiningTool()
+    return options, search_status
+
+
+def build_travel_graph(
+    llm_provider: LLMProvider | None = None,
+    mock_fault_mode: MockFaultMode = "normal",
+):
+    flight_tool = MockFlightTool(mock_fault_mode)
+    stay_tool = MockStayTool(mock_fault_mode)
+    activity_tool = MockActivityTool(mock_fault_mode)
+    dining_tool = MockDiningTool(mock_fault_mode)
     llm = llm_provider or MockLLMProvider()
 
     graph = StateGraph(TravelGraphState)
@@ -113,6 +144,7 @@ def build_travel_graph(llm_provider: LLMProvider | None = None):
 
     def find_flights(state: TravelGraphState) -> TravelGraphState:
         trip = state["trip_request"]
+        traces: list[ToolTrace] = []
         options, status = _search_with_broadening(
             lambda level: flight_tool.search(
                 trip.origin,
@@ -126,11 +158,19 @@ def build_travel_graph(llm_provider: LLMProvider | None = None):
                 "included additional flight itinerary combinations",
                 "included itineraries with layovers",
             ],
+            tool_name="flights",
+            trace_output=traces,
         )
-        return {"flight_options": options, "search_status": {"flights": status}}
+        options = rank_flights(options, trip)
+        return {
+            "flight_options": options,
+            "search_status": {"flights": status},
+            "tool_traces": traces,
+        }
 
     def find_stays(state: TravelGraphState) -> TravelGraphState:
         trip = state["trip_request"]
+        traces: list[ToolTrace] = []
         options, status = _search_with_broadening(
             lambda level: stay_tool.search(
                 trip.destination,
@@ -145,11 +185,19 @@ def build_travel_graph(llm_provider: LLMProvider | None = None):
                 "expanded accommodation search to nearby areas",
                 "included lower-rated accommodation options",
             ],
+            tool_name="stays",
+            trace_output=traces,
         )
-        return {"stay_options": options, "search_status": {"stays": status}}
+        options = rank_stays(options, trip)
+        return {
+            "stay_options": options,
+            "search_status": {"stays": status},
+            "tool_traces": traces,
+        }
 
     def find_activities(state: TravelGraphState) -> TravelGraphState:
         trip = state["trip_request"]
+        traces: list[ToolTrace] = []
         options, status = _search_with_broadening(
             lambda level: activity_tool.search(trip.destination, level),
             minimum_options=5,
@@ -157,11 +205,19 @@ def build_travel_graph(llm_provider: LLMProvider | None = None):
                 "expanded beyond the closest interest categories",
                 "expanded activity search to nearby areas",
             ],
+            tool_name="activities",
+            trace_output=traces,
         )
-        return {"activities": options, "search_status": {"activities": status}}
+        options = rank_activities(options, trip)
+        return {
+            "activities": options,
+            "search_status": {"activities": status},
+            "tool_traces": traces,
+        }
 
     def find_dining(state: TravelGraphState) -> TravelGraphState:
         trip = state["trip_request"]
+        traces: list[ToolTrace] = []
         options, status = _search_with_broadening(
             lambda level: dining_tool.search(trip.destination, trip.group_size, level),
             minimum_options=5,
@@ -169,8 +225,15 @@ def build_travel_graph(llm_provider: LLMProvider | None = None):
                 "expanded beyond the closest cuisine matches",
                 "expanded dining search to nearby areas",
             ],
+            tool_name="dining",
+            trace_output=traces,
         )
-        return {"dining_options": options, "search_status": {"dining": status}}
+        options = rank_dining(options, trip)
+        return {
+            "dining_options": options,
+            "search_status": {"dining": status},
+            "tool_traces": traces,
+        }
 
     def merge_specialists(state: TravelGraphState) -> TravelGraphState:
         statuses = state.get("search_status", {})
