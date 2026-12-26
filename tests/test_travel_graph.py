@@ -1,4 +1,5 @@
 from datetime import date
+from decimal import Decimal
 
 import pytest
 
@@ -9,7 +10,8 @@ from src.graph.travel_graph import (
     build_travel_graph,
     run_sample_trip,
 )
-from src.models.trip import TripRequest
+from src.models.trip import FlightOption, TripRequest
+from src.tools.llm import FlightSearchResponse
 
 
 def make_request():
@@ -34,6 +36,22 @@ def make_request():
 class TestLLMProvider:
     def generate(self, prompt: str) -> str:
         return f"TEST_PROVIDER:{prompt}"
+
+    def generate_structured(self, prompt: str, schema: type) -> FlightSearchResponse:
+        return FlightSearchResponse(
+            options=[
+                FlightOption(
+                    origin="Mumbai",
+                    destination="Goa",
+                    departure="2027-01-10T08:00:00",
+                    arrival="2027-01-10T10:15:00",
+                    price_inr=Decimal("9500.00") + (Decimal("500.00") * index),
+                    duration_minutes=135 + (30 * index),
+                    layovers=index,
+                )
+                for index in range(3)
+            ]
+        )
 
 
 def test_graph_compiles():

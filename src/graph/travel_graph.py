@@ -7,7 +7,7 @@ from typing import Annotated, Callable, Literal, TypeVar, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
-from src.llm import LLMProvider, MockLLMProvider
+from src.llm import LLMHarness, LLMProvider, MockLLMProvider
 from src.models.trip import (
     Activity,
     BudgetReport,
@@ -27,6 +27,7 @@ from src.planning.ranking import (
     rank_flights,
     rank_stays,
 )
+from src.tools.llm import LLMFlightTool
 from src.tools.mock import (
     MockActivityTool,
     MockDiningTool,
@@ -161,11 +162,15 @@ def build_travel_graph(
     mock_fault_mode: MockFaultMode,
     llm_provider: LLMProvider | None = None,
 ):
-    flight_tool = MockFlightTool(mock_fault_mode)
+    llm = llm_provider or MockLLMProvider()
+    if llm_provider is not None and mock_fault_mode == "normal":
+        flight_tool = LLMFlightTool(LLMHarness(llm_provider))
+    else:
+        flight_tool = MockFlightTool(mock_fault_mode)
+
     stay_tool = MockStayTool(mock_fault_mode)
     activity_tool = MockActivityTool(mock_fault_mode)
     dining_tool = MockDiningTool(mock_fault_mode)
-    llm = llm_provider or MockLLMProvider()
 
     graph = StateGraph(TravelGraphState)
 
