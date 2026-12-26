@@ -1,5 +1,7 @@
 from datetime import date
 
+import pytest
+
 from src.graph.travel_graph import (
     MAX_SEARCH_ATTEMPTS,
     SearchBroadeningPlan,
@@ -50,6 +52,36 @@ def test_sample_trip_runs_without_approval():
     assert len(result["dining_options"]) == 5
     assert {status.attempts for status in result["search_status"].values()} == {3}
     assert all(status.status == "success" for status in result["search_status"].values())
+
+
+@pytest.mark.parametrize(
+    ("fault_mode", "expected_status", "expected_error"),
+    [
+        ("empty", "insufficient", None),
+        ("timeout", "failed", "TimeoutError"),
+        ("malformed", "failed", "ValueError"),
+    ],
+)
+def test_sample_trip_handles_mock_search_faults(fault_mode, expected_status, expected_error):
+    result = run_sample_trip(make_request(), fault_mode)
+
+    assert result["specialist_results_ready"] is False
+    assert result["itinerary"] is None
+    assert result["booking_confirmed"] is False
+    assert set(result["search_status"]) == {"flights", "stays", "activities", "dining"}
+    for status in result["search_status"].values():
+        assert status.status == expected_status
+        assert status.attempts == MAX_SEARCH_ATTEMPTS
+        assert status.returned_options == 0
+        if expected_error is None:
+            assert status.error is None
+        else:
+            assert expected_error in (status.error or "")
+
+    traces = {trace.tool_name: trace for trace in result["tool_traces"]}
+    assert set(traces) == set(result["search_status"])
+    assert all(trace.attempts == MAX_SEARCH_ATTEMPTS for trace in traces.values())
+    assert all(trace.status == expected_status for trace in traces.values())
 
 
 def test_approved_sample_trip_is_confirmed():
