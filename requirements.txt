@@ -2,6 +2,7 @@ pydantic>=2
 langgraph
 langchain
 langchain-anthropic
+langchain-groq
 typer
 pyyaml
 python-dotenv
