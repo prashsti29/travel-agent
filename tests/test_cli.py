@@ -1,6 +1,8 @@
 from typer.testing import CliRunner
 
+import app.cli as cli_module
 from app.cli import app, create_goa_sample
+from src.llm import MockLLMProvider
 from src.models.trip import TripRequest
 
 
@@ -16,7 +18,9 @@ def test_create_goa_sample():
     assert trip_request.total_budget_inr == 40000
 
 
-def test_plan_command_accepts_blank_optional_answers():
+def test_plan_command_accepts_blank_optional_answers(monkeypatch):
+    monkeypatch.setattr(cli_module, "groq_llm_provider", MockLLMProvider)
+
     result = runner.invoke(
         app,
         ["plan", "--destination", "Jaipur", "--traveler-count", "5"],
