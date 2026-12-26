@@ -32,4 +32,4 @@ def test_groq_provider_requires_api_key(monkeypatch):
 def test_groq_provider_uses_fast_model_by_default(monkeypatch):
     provider = GroqLLMProvider(api_key="test-key")
 
-    assert provider.model_name == "llama-3.1-8b-instant"
+    assert provider.model_name == "openai/gpt-oss-20b"

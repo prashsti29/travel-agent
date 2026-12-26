@@ -27,7 +27,7 @@ class GroqLLMProvider:
     def __init__(
         self,
         api_key: str | None = None,
-        model: str = "llama-3.1-8b-instant",
+        model: str = "openai/gpt-oss-20b",
         temperature: float = 0.1,
     ) -> None:
         resolved_key = api_key or os.getenv("GROQ_API_KEY")
@@ -79,6 +79,37 @@ class MockLLMProvider:
         return "A deterministic mock response was generated."
 
     def generate_structured(self, prompt: str, schema: type[T]) -> T:
-        raise NotImplementedError(
-            "Mock structured responses must be supplied by a focused test provider."
-        )
+        if schema.__name__ != "FlightSearchResponse":
+            raise NotImplementedError(
+                f"No deterministic structured response is configured for {schema.__name__}."
+            )
+
+        import re
+        from decimal import Decimal
+
+        origin = re.search(r"^Origin: (.+)$", prompt, re.MULTILINE)
+        destination = re.search(r"^Destination: (.+)$", prompt, re.MULTILINE)
+        departure = re.search(r"^Departure date: (.+)$", prompt, re.MULTILINE)
+
+        from src.models.trip import FlightOption
+
+        origin_text = origin.group(1).strip() if origin else "Unknown"
+        destination_text = destination.group(1).strip() if destination else "Unknown"
+        start_date = departure.group(1).strip() if departure else "2027-01-10"
+
+        options = [
+            FlightOption(
+                origin=origin_text,
+                destination=destination_text,
+                departure=f"{start_date}T{8 + index:02}:00:00",
+                arrival=f"{start_date}T{10 + index:02}:15:00",
+                price_inr=Decimal("9500.00") + (Decimal("500.00") * index),
+                duration_minutes=135 + (30 * index),
+                layovers=index,
+            )
+            for index in range(3)
+        ]
+
+        from src.tools.llm import FlightSearchResponse
+
+        return FlightSearchResponse(options=options)
