@@ -38,11 +38,29 @@ def test_llm_flight_tool_returns_validated_options():
         "Goa",
         date(2027, 1, 10),
         date(2027, 1, 13),
-        broadening_level=1,
     )
 
     assert len(options) == 1
     assert options[0].origin == "Mumbai"
     assert options[0].destination == "Goa"
     assert "Origin: Mumbai" in provider.prompt
-    assert "include some itineraries with layovers" in provider.prompt.lower()
+    assert "Minimum number of options: 3" in provider.prompt
+    assert '"options"' in provider.prompt
+    assert "broaden this fictional search" not in provider.prompt.lower()
+
+
+def test_llm_flight_tool_adds_separate_broadening_prompt_after_first_attempt():
+    provider = FixedFlightProvider()
+
+    LLMFlightTool(LLMHarness(provider)).search(
+        "Mumbai",
+        "Goa",
+        date(2027, 1, 10),
+        date(2027, 1, 13),
+        broadening_level=1,
+        minimum_options=4,
+    )
+
+    assert "Minimum number of options: 4" in provider.prompt
+    assert "previous flight search attempt returned fewer" in provider.prompt.lower()
+    assert "include some options with layovers" in provider.prompt.lower()

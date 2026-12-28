@@ -25,28 +25,51 @@ class LLMFlightTool:
         start_date: date,
         end_date: date,
         broadening_level: int = 0,
+        minimum_options: int = 3,
     ) -> list[FlightOption]:
-        broadening = ""
-        if broadening_level == 1:
-            broadening = "Include some itineraries with layovers."
-        elif broadening_level >= 2:
-            broadening = "Include more flexible combinations and itineraries with layovers."
+        if minimum_options < 1:
+            raise ValueError("minimum_options must be at least 1")
 
         prompt = f"""
-Generate a simulated flight search result for learning purposes.
-Do not claim that these flights are bookable or that their availability was checked.
+Generate simulated flight search results for a learning project. These are fictional
+examples, not real flights; do not imply that schedules, prices, or availability were checked.
 
-Origin: {origin}
-Destination: {destination}
-Departure date: {start_date.isoformat()}
-Return date: {end_date.isoformat()}
-Maximum options: 5
-{broadening}
+Trip:
+- Origin: {origin}
+- Destination: {destination}
+- Departure date: {start_date.isoformat()}
+- Return date: {end_date.isoformat()}
+- Minimum number of options: {minimum_options}
 
-Return realistic-looking INR prices, ISO-like departure and arrival strings,
-flight durations in minutes, and a layover count for each option.
-Set origin and destination to the values above exactly.
+Return only data matching this schema:
+{{
+    "options": [
+        {{
+            "origin": "string",
+            "destination": "string",
+            "departure": "YYYY-MM-DDTHH:MM:SS",
+            "arrival": "YYYY-MM-DDTHH:MM:SS",
+            "price_inr": "positive decimal with two decimal places",
+            "duration_minutes": "positive integer",
+            "layovers": "non-negative integer"
+        }}
+    ]
+}}
+
+Include at least {minimum_options} options. Use the requested origin, destination, and dates.
+Vary the fictional prices, durations, departure times, and layover counts across options.
 """.strip()
+
+        if broadening_level > 0:
+            broadening_prompt = f"""
+The previous flight search attempt returned fewer than the required {minimum_options} options.
+Broaden this fictional search and return at least {minimum_options} valid options.
+At broadening level {broadening_level}, include additional reasonable fictional itinerary
+variations; at level 1, include some options with layovers, and at level 2 or above,
+allow more flexible departure times and additional layover combinations.
+Keep the exact output schema and trip details from the original request.
+""".strip()
+            prompt = f"{prompt}\n\n{broadening_prompt}"
 
         result = self.harness.generate_structured(prompt, FlightSearchResponse)
         return result.value.options

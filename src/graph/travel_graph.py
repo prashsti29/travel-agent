@@ -216,15 +216,29 @@ def build_travel_graph(
 
     def find_flights(state: TravelGraphState) -> TravelGraphState:
         trip = state["trip_request"]
-        return execute_specialist_search(
-            FLIGHT_SEARCH_PLAN,
-            lambda level: flight_tool.search(
+
+        def search_flights(level: int) -> list[FlightOption]:
+            if isinstance(flight_tool, LLMFlightTool):
+                return flight_tool.search(
+                    trip.origin,
+                    trip.destination,
+                    trip.start_date,
+                    trip.end_date,
+                    level,
+                    minimum_options=FLIGHT_SEARCH_PLAN.minimum_options,
+                )
+
+            return flight_tool.search(
                 trip.origin,
                 trip.destination,
                 trip.start_date,
                 trip.end_date,
                 level,
-            ),
+            )
+
+        return execute_specialist_search(
+            FLIGHT_SEARCH_PLAN,
+            search_flights,
             rank_flights,
             trip,
         )
