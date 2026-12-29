@@ -4,7 +4,13 @@ from decimal import Decimal
 import pytest
 from pydantic import ValidationError
 
-from src.agents.intake import IntakeDraft, IntakeSession, ask_missing_fields
+from src.agents.intake import (
+    DestinationInterestSuggestions,
+    IntakeDraft,
+    IntakeSession,
+    ask_missing_fields,
+    destination_interest_options,
+)
 from src.models.trip import Pace
 
 
@@ -59,7 +65,7 @@ def test_individual_intake_collects_selectable_preferences():
     assert trip.start_date == date(2027, 2, 10)
     assert trip.travelers == []
     assert trip.total_budget_inr == Decimal("35000")
-    assert trip.interests == ["Adventure", "Religious sites", "bird watching"]
+    assert trip.interests == ["Forts and palaces", "Markets and shopping", "bird watching"]
     assert trip.dietary_needs == ["Vegetarian", "Halal"]
     assert trip.mobility_needs == []
     assert trip.pace == Pace.RELAXED
@@ -135,7 +141,7 @@ def test_individual_trip_and_blank_preferences_default_to_moderate():
         "2027-02-10",
         "2027-02-13",
         "40000",
-        "2, 5",
+        "1, 2",
         "",
         "",
         "",
@@ -145,7 +151,7 @@ def test_individual_trip_and_blank_preferences_default_to_moderate():
 
     trip = ask_missing_fields(IntakeDraft(), ask).validate()
 
-    assert trip.interests == ["Beaches", "Food"]
+    assert trip.interests == ["Beaches", "Local food"]
     assert trip.dietary_needs == []
     assert trip.pace == Pace.MODERATE
 
@@ -168,8 +174,42 @@ def test_invalid_preference_selection_is_retried():
 
     trip = ask_missing_fields(IntakeDraft(), ask).validate()
 
-    assert trip.interests == ["Beaches"]
+    assert trip.interests == ["Local food"]
     assert "invalid selection" in prompts[6].lower()
+
+
+def test_paris_interest_choices_are_destination_specific():
+    options = destination_interest_options("Paris")
+
+    assert "Art and museums" in options
+    assert "French food and cafés" in options
+    assert "Beaches" not in options
+
+
+def test_interest_choices_use_provider_suggestions_when_available():
+    class InterestProvider:
+        def generate(self, prompt: str) -> str:
+            return "unused"
+
+        def generate_structured(self, prompt: str, schema: type) -> object:
+            assert "Lisbon" in prompt
+            assert "destination" in prompt
+            return schema.model_validate(
+                {
+                    "interests": [
+                        "Louvre and art",
+                        "Parisian bakeries",
+                        "Seine walks",
+                        "Historic neighborhoods",
+                        "Shopping",
+                    ]
+                }
+            )
+
+    options = destination_interest_options("Lisbon", InterestProvider())
+
+    assert options[0] == "Louvre and art"
+    assert "Beaches" not in options
 
 
 def test_invalid_trip_dates_are_rejected_after_intake():

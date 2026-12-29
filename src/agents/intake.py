@@ -4,9 +4,88 @@ from typing import Callable, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
+from src.llm import LLMProvider
 from src.models.trip import Pace, Traveler, TripRequest
 
 T = TypeVar("T")
+
+
+class DestinationInterestSuggestions(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    interests: list[str] = Field(min_length=4, max_length=8)
+
+
+_DESTINATION_INTERESTS = {
+    "paris": [
+        "Art and museums",
+        "Architecture and landmarks",
+        "French food and cafés",
+        "History",
+        "Shopping",
+        "Parks and gardens",
+        "Seine cruises",
+        "Nightlife",
+    ],
+    "goa": [
+        "Beaches",
+        "Local food",
+        "Water sports",
+        "Portuguese heritage",
+        "Nature and wildlife",
+        "Markets",
+        "Nightlife",
+    ],
+    "jaipur": [
+        "Forts and palaces",
+        "History and culture",
+        "Local Rajasthani food",
+        "Markets and shopping",
+        "Architecture",
+        "Museums",
+        "Gardens",
+    ],
+}
+
+
+def destination_interest_options(
+    destination: str,
+    provider: LLMProvider | None = None,
+) -> list[str]:
+    """Return destination-tailored interest choices, with local fallbacks."""
+    normalized_destination = " ".join(destination.lower().split()).partition(",")[0]
+    curated_options = _DESTINATION_INTERESTS.get(normalized_destination)
+    if curated_options is not None:
+        return curated_options
+
+    if provider is not None:
+        prompt = f"""
+Suggest 6 to 8 distinct travel interests that fit a trip to {destination}.
+Make the list specific to this destination, based on experiences visitors can seek there.
+Do not include generic interests that are a poor fit (for example, beaches for Paris).
+Return only an object with an "interests" list of short labels, with no numbering.
+""".strip()
+        try:
+            response = provider.generate_structured(prompt, DestinationInterestSuggestions)
+            if isinstance(response, dict):
+                response = DestinationInterestSuggestions.model_validate(response)
+            if isinstance(response, DestinationInterestSuggestions):
+                options = list(dict.fromkeys(item.strip() for item in response.interests if item.strip()))
+                if len(options) >= 4:
+                    return options[:8]
+        except Exception:
+            pass
+
+    return [
+        "Local food and cafés",
+        "History and culture",
+        "Architecture and landmarks",
+        "Nature and parks",
+        "Museums and galleries",
+        "Markets and shopping",
+        "Outdoor activities",
+        "Nightlife",
+    ]
 
 
 class TravelerDraft(BaseModel):
@@ -123,6 +202,7 @@ def _parse_list(value: str) -> list[str]:
 def ask_missing_fields(
     draft: IntakeDraft,
     ask: Callable[[str], str],
+    interest_provider: LLMProvider | None = None,
 ) -> IntakeSession:
     """Ask required and optional trip details one question at a time."""
     session = IntakeSession(draft)
@@ -176,10 +256,11 @@ def ask_missing_fields(
             )
         )
 
+    interest_options = destination_interest_options(draft.destination or "", interest_provider)
     draft.interests = _ask_choices(
         ask,
-        "Choose your interests",
-        ["Adventure", "Beaches", "Culture and history", "Religious sites", "Food", "Nature", "Shopping", "Nightlife"],
+        f"Choose your interests for {draft.destination}",
+        interest_options,
         allow_other=True,
     )
     draft.dietary_needs = _ask_choices(
