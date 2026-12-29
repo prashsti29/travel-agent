@@ -72,8 +72,7 @@ class TripRequest(BaseModel):
     destination: str = Field(min_length=1, max_length=150)
     start_date: date
     end_date: date
-    travelers: list[Traveler] = Field(default_factory=list, max_length=6)
-    group_size: int = Field(default=1, ge=1, le=6)
+    travelers: list[Traveler] = Field(default_factory=list, max_length=1)
     total_budget_inr: Decimal = Field(gt=0, decimal_places=2)
     currency: str = Field(default="INR", min_length=3, max_length=3)
     interests: list[str] = Field(default_factory=list)
@@ -92,7 +91,6 @@ class TripRequest(BaseModel):
             "start_date",
             "end_date",
             "travelers",
-            "group_size",
             "total_budget_inr",
             "currency",
             "interests",
@@ -108,9 +106,6 @@ class TripRequest(BaseModel):
     def validate_dates_and_budget(self) -> "TripRequest":
         if self.end_date < self.start_date:
             raise ValueError("end_date must not be before start_date")
-
-        if len(self.travelers) > self.group_size:
-            raise ValueError("traveler profiles cannot exceed group_size")
 
         traveler_budget = sum(
             (traveler.budget_inr or Decimal("0") for traveler in self.travelers),

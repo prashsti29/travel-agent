@@ -54,10 +54,9 @@ def test_traveler_budgets_must_not_exceed_total_budget():
         )
 
 
-def test_trip_can_have_group_size_without_individual_profiles():
-    request = make_request(travelers=[], group_size=5)
+def test_trip_allows_at_most_one_traveler_profile():
+    request = make_request(travelers=[])
 
-    assert request.group_size == 5
     assert request.travelers == []
 
 
@@ -67,10 +66,9 @@ def test_individual_traveler_budget_is_optional():
     assert traveler.budget_inr is None
 
 
-def test_traveler_profiles_cannot_exceed_group_size():
-    with pytest.raises(ValidationError, match="traveler profiles cannot exceed group_size"):
+def test_trip_rejects_multiple_traveler_profiles():
+    with pytest.raises(ValidationError):
         make_request(
-            group_size=1,
             travelers=[
                 {"name": "Asha"},
                 {"name": "Ravi"},

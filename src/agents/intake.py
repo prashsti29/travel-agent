@@ -30,8 +30,7 @@ class IntakeDraft(BaseModel):
     start_date: date | None = None
     end_date: date | None = None
     total_budget_inr: Decimal | None = Field(default=None, gt=0)
-    group_size: int | None = Field(default=None, ge=1, le=6)
-    travelers: list[TravelerDraft] = Field(default_factory=list)
+    travelers: list[TravelerDraft] = Field(default_factory=list, max_length=1)
     interests: list[str] = Field(default_factory=list)
     dietary_needs: list[str] = Field(default_factory=list)
     mobility_needs: list[str] = Field(default_factory=list)
@@ -56,8 +55,6 @@ class IntakeSession:
             missing.append("end_date")
         if self.draft.total_budget_inr is None:
             missing.append("total_budget_inr")
-        if self.draft.group_size is None:
-            missing.append("group_size")
         for index, traveler in enumerate(self.draft.travelers, start=1):
             if not traveler.name:
                 missing.append(f"traveler_{index}_name")
@@ -87,7 +84,6 @@ class IntakeSession:
             start_date=self.draft.start_date,
             end_date=self.draft.end_date,
             travelers=travelers,
-            group_size=self.draft.group_size,
             total_budget_inr=self.draft.total_budget_inr,
             interests=self.draft.interests,
             dietary_needs=self.draft.dietary_needs,
@@ -124,13 +120,6 @@ def _parse_list(value: str) -> list[str]:
     return [item.strip() for item in value.split(",") if item.strip()]
 
 
-def _parse_traveler_count(value: str) -> int:
-    count = int(value)
-    if not 1 <= count <= 6:
-        raise ValueError("Enter a number from 1 to 6.")
-    return count
-
-
 def ask_missing_fields(
     draft: IntakeDraft,
     ask: Callable[[str], str],
@@ -144,15 +133,10 @@ def ask_missing_fields(
         "start_date": ("Start date (YYYY-MM-DD)", date.fromisoformat),
         "end_date": ("End date (YYYY-MM-DD)", date.fromisoformat),
         "total_budget_inr": ("Total trip budget in INR", _parse_positive_decimal),
-        "group_size": ("Number of people traveling together (1-6)", _parse_traveler_count),
     }
 
     while session.missing_fields():
         field = session.missing_fields()[0]
-        if field == "group_size":
-            draft.group_size = _ask_value(ask, "Group size (1-6)", _parse_traveler_count)
-            continue
-
         if field.startswith("traveler_"):
             parts = field.split("_")
             traveler_index = int(parts[1]) - 1
@@ -192,10 +176,9 @@ def ask_missing_fields(
             )
         )
 
-    audience = "your" if draft.group_size == 1 else "the group's"
     draft.interests = _ask_choices(
         ask,
-        f"Choose {audience} interests",
+        "Choose your interests",
         ["Adventure", "Beaches", "Culture and history", "Religious sites", "Food", "Nature", "Shopping", "Nightlife"],
         allow_other=True,
     )
