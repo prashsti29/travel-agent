@@ -26,6 +26,7 @@ class LLMFlightTool:
         end_date: date,
         broadening_level: int = 0,
         minimum_options: int = 3,
+        trip_budget_inr: float | None = None,
     ) -> list[FlightOption]:
         if minimum_options < 1:
             raise ValueError("minimum_options must be at least 1")
@@ -39,6 +40,7 @@ Trip:
 - Destination: {destination}
 - Departure date: {start_date.isoformat()}
 - Return date: {end_date.isoformat()}
+- Total trip budget (INR): {trip_budget_inr if trip_budget_inr is not None else "not specified"}
 - Minimum number of options: {minimum_options}
 
 Return only data matching this schema:
@@ -58,6 +60,8 @@ Return only data matching this schema:
 
 Include at least {minimum_options} options. Use the requested origin, destination, and dates.
 Vary the fictional prices, durations, departure times, and layover counts across options.
+When a trip budget is provided, target an economy fare around 25% of the total budget. Do not
+default to the cheapest fare if a more suitable option fits the budget.
 """.strip()
 
         if broadening_level > 0:
