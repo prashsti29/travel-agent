@@ -22,7 +22,7 @@ def groq_llm_provider() -> GroqLLMProvider:
 
 @app.callback()
 def main() -> None:
-    """Group travel planning CLI commands."""
+    """Individual travel planning CLI commands."""
 
 
 def create_goa_sample() -> TripRequest:
@@ -54,13 +54,12 @@ def sample(
         help="Simulate explicit human approval before mock booking.",
     ),
 ) -> None:
-    """Run one complete sample trip through the mock LangGraph workflow."""
+    """Run a sample trip with Groq-generated simulated search options."""
     trip_request = create_goa_sample()
     result = run_sample_trip(
         trip_request,
         "normal",
-        approved=approved,
-        llm_provider=groq_llm_provider(),
+        specialist_llm_provider=groq_llm_provider(),
     )
 
     console.print("[bold]Travel Planning Sample[/bold]")
@@ -93,12 +92,11 @@ def plan(
     destination: str | None = typer.Option(None, "--destination"),
     start_date: date | None = typer.Option(None, "--start-date"),
     end_date: date | None = typer.Option(None, "--end-date"),
-    traveler_count: int | None = typer.Option(None, "--traveler-count", min=1, max=6),
     traveler_name: str | None = typer.Option(None, "--traveler-name"),
     traveler_budget: Decimal | None = typer.Option(None, "--traveler-budget"),
     total_budget: Decimal | None = typer.Option(None, "--total-budget"),
 ) -> None:
-    """Collect missing trip details one prompt at a time, then run a mock trip."""
+    """Collect missing trip details, then run the simulated specialist searches."""
     travelers: list[TravelerDraft] = []
     if traveler_name or traveler_budget is not None:
         travelers.append(
@@ -114,7 +112,6 @@ def plan(
         start_date=start_date,
         end_date=end_date,
         total_budget_inr=total_budget,
-        group_size=traveler_count,
         travelers=travelers,
     )
 
@@ -123,28 +120,53 @@ def plan(
         lambda prompt: typer.prompt(prompt, default="", show_default=False),
     )
     trip_request = session.validate()
-    result = run_sample_trip(trip_request, "normal", llm_provider=groq_llm_provider())
+    result = run_sample_trip(
+        trip_request,
+        "normal",
+        specialist_llm_provider=groq_llm_provider(),
+    )
 
     console.print("[bold]Mock Trip Plan[/bold]")
     console.print(f"Destination: {trip_request.destination}")
     console.print(f"Origin: {trip_request.origin}")
     console.print(f"Dates: {trip_request.start_date} to {trip_request.end_date}")
-    console.print(f"Group size: {trip_request.group_size}")
-    console.print(f"Planning approach: {result['planning_note']}")
-    console.print(f"Interests: {', '.join(trip_request.interests) or 'not specified'}")
-    console.print(f"Dietary needs: {', '.join(trip_request.dietary_needs) or 'none specified'}")
-    console.print(f"Mobility needs: {', '.join(trip_request.mobility_needs) or 'none specified'}")
-    console.print(f"Preferred pace: {trip_request.pace.value}")
-    console.print(f"Dealbreakers: {', '.join(trip_request.dealbreakers) or 'none specified'}")
-    if trip_request.travelers:
-        console.print(f"Named traveler profiles: {', '.join(traveler.name for traveler in trip_request.travelers)}")
     if result["flight_options"]:
-        console.print(
-            f"Flight option: {result['flight_options'][0].origin} -> "
-            f"{result['flight_options'][0].destination}"
-        )
+        flight_table = Table(title="Flight options (fictional estimates)")
+        flight_table.add_column("#")
+        flight_table.add_column("Route")
+        flight_table.add_column("Depart")
+        flight_table.add_column("Arrive")
+        flight_table.add_column("Duration")
+        flight_table.add_column("Stops")
+        flight_table.add_column("Price (INR)", justify="right")
+        for index, option in enumerate(result["flight_options"], start=1):
+            flight_table.add_row(
+                str(index),
+                f"{option.origin} → {option.destination}",
+                option.departure.replace("T", " "),
+                option.arrival.replace("T", " "),
+                f"{option.duration_minutes} min",
+                str(option.layovers),
+                f"{option.price_inr:,.2f}",
+            )
+        console.print(flight_table)
     if result["stay_options"]:
-        console.print(f"Stay option: {result['stay_options'][0].name}")
+        stay_table = Table(title="Stay options (fictional estimates)")
+        stay_table.add_column("#")
+        stay_table.add_column("Property")
+        stay_table.add_column("Area")
+        stay_table.add_column("Per night (INR)", justify="right")
+        stay_table.add_column("Stay total (INR)", justify="right")
+        nights = max((trip_request.end_date - trip_request.start_date).days, 1)
+        for index, option in enumerate(result["stay_options"], start=1):
+            stay_table.add_row(
+                str(index),
+                option.name,
+                option.area,
+                f"{option.price_per_night_inr:,.2f}",
+                f"{option.price_per_night_inr * nights:,.2f}",
+            )
+        console.print(stay_table)
     console.print(
         "Activity options (not scheduled yet): "
         + ", ".join(activity.name for activity in result["activities"])
@@ -153,16 +175,11 @@ def plan(
         "Dining options: "
         + ", ".join(option.name for option in result["dining_options"])
     )
-    for tool_name, status in result["search_status"].items():
-        console.print(
-            f"{tool_name.title()} search: {status.status} "
-            f"({status.returned_options}/{status.minimum_options} options, "
-            f"{status.attempts} attempt(s))"
-        )
     budget = result["budget"]
     console.print(
-        f"Estimated cost: INR {budget.total_estimated_inr} / "
-        f"INR {budget.total_budget_inr} (remaining INR {budget.remaining_inr})"
+        f"Estimated trip cost: INR {budget.total_estimated_inr:,.2f} / "
+        f"INR {budget.total_budget_inr:,.2f} "
+        f"(remaining INR {budget.remaining_inr:,.2f})"
     )
     console.print(f"Mock booking confirmed: {'yes' if result['booking_confirmed'] else 'no'}")
 
