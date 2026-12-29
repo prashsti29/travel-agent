@@ -23,6 +23,28 @@ def test_mock_flight_tool():
     assert len(options) == 3
     assert options[0].destination == "Goa"
     assert options[0].layovers == 0
+    assert options[0].outbound.airports[0] == "BOM"
+    assert options[0].outbound.airports[-1] == "GOI"
+    assert options[0].returning.airports[0] == "GOI"
+    assert options[0].returning.airports[-1] == "BOM"
+    assert options[1].outbound_stops == 1
+    assert options[2].outbound_stops == 2
+    assert options[2].outbound_duration_minutes > options[0].outbound_duration_minutes
+
+
+def test_mock_flight_tool_uses_real_city_gateway_for_roorkee():
+    options = MockFlightTool(mode="normal").search(
+        "Roorkee",
+        "Paris",
+        date(2027, 8, 25),
+        date(2027, 9, 3),
+    )
+
+    assert options[0].outbound.airports[0] == "DEL"
+    assert options[0].outbound.airports[-1] == "CDG"
+    assert options[0].returning.airports[0] == "CDG"
+    assert options[0].returning.airports[-1] == "DEL"
+    assert "Roorkee has no commercial airport" in options[0].ground_transfer_note
 
 
 def test_mock_stay_tool():

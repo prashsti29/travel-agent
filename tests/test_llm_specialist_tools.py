@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from src.graph.travel_graph import run_sample_trip
 from src.llm import LLMHarness
 from src.models.trip import TripRequest
+from tests.flight_factory import make_flight_option
 from src.tools.llm import (
     ActivitySearchResponse,
     DiningSearchResponse,
@@ -31,15 +32,10 @@ class FixedStructuredProvider:
         rows = {
             "FlightSearchResponse": {
                 "options": [
-                    {
-                        "origin": "Mumbai",
-                        "destination": "Goa",
-                        "departure": f"2027-01-10T{8 + index:02}:00:00",
-                        "arrival": f"2027-01-10T{10 + index:02}:15:00",
-                        "price_inr": Decimal("9000.00") + Decimal(index * 500),
-                        "duration_minutes": 135 + index * 20,
-                        "layovers": index % 2,
-                    }
+                    make_flight_option(
+                        price_inr=Decimal("9000.00") + Decimal(index * 500),
+                        outbound_stops=index % 2,
+                    ).model_dump()
                     for index in range(3)
                 ]
             },
@@ -159,7 +155,7 @@ def test_specialist_tools_use_agent_specific_prompts_and_schemas():
     ]
     assert "limited walking" in provider.structured_calls[2][1]
     assert "vegetarian" in provider.structured_calls[3][1]
-    assert "25%" in provider.structured_calls[0][1]
+    assert "round-trip estimates" in provider.structured_calls[0][1]
     assert "35%" in provider.structured_calls[1][1]
     assert "15%" in provider.structured_calls[2][1]
     assert "20%" in provider.structured_calls[3][1]

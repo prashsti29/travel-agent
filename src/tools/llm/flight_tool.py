@@ -43,37 +43,50 @@ Trip:
 - Total trip budget (INR): {trip_budget_inr if trip_budget_inr is not None else "not specified"}
 - Minimum number of options: {minimum_options}
 
-Return only data matching this schema:
+Return concise round-trip JSON only. Keep the city labels exactly {origin!r} and
+{destination!r}. Use real three-letter IATA codes. If either city lacks a commercial airport,
+choose the most practical nearby airport considering total cost and ground transfer; never invent
+an airport. Put only essential transfer information in ground_transfer_note.
+For each direction, list airports in travel order: [origin airport, connection(s), destination
+airport]. The return route must start at the outbound destination airport and end at the outbound
+origin airport; reverse the route's endpoints and use a sensible return connection. A direct flight
+has two airports and zero stops. Keep total journey duration plausible and include layover time.
+Do not generate per-leg records, timestamps, flight numbers, or explanations. Prices are fictional
+round-trip estimates, not live fares. Return exactly {minimum_options} options.
+
+Required compact structure (airport names below are placeholders):
 {{
-    "options": [
-        {{
-            "origin": "string",
-            "destination": "string",
-            "departure": "YYYY-MM-DDTHH:MM:SS",
-            "arrival": "YYYY-MM-DDTHH:MM:SS",
-            "price_inr": "positive decimal with two decimal places",
-            "duration_minutes": "positive integer",
-            "layovers": "non-negative integer"
-        }}
-    ]
+    "options": [{{
+        "origin": {origin!r}, "destination": {destination!r},
+        "outbound": {{"airports": ["ORIGIN_AIRPORT", "HUB", "DESTINATION_AIRPORT"],
+            "duration_minutes": 900}},
+        "returning": {{"airports": ["DESTINATION_AIRPORT", "HUB", "ORIGIN_AIRPORT"],
+            "duration_minutes": 930}},
+        "price_inr": 130000, "ground_transfer_note": null
+    }}]
 }}
 
-Include at least {minimum_options} options. Use the requested origin, destination, and dates.
-Vary the fictional prices, durations, departure times, and layover counts across options.
-When a trip budget is provided, target an economy fare around 25% of the total budget. Do not
-default to the cheapest fare if a more suitable option fits the budget.
+Vary plausible prices, durations, and connection counts. If a budget is specified, keep the fare
+reasonable for it; do not make all options identical.
 """.strip()
 
         if broadening_level > 0:
             broadening_prompt = f"""
-The previous flight search attempt returned fewer than the required {minimum_options} options.
-Broaden this fictional search and return at least {minimum_options} valid options.
-At broadening level {broadening_level}, include additional reasonable fictional itinerary
-variations; at level 1, include some options with layovers, and at level 2 or above,
-allow more flexible departure times and additional layover combinations.
-Keep the exact output schema and trip details from the original request.
+The previous attempt returned too few valid options. Return exactly {minimum_options} concise
+options in the required schema. Broaden route and price variations while preserving the requested
+cities, correct direction, real airports, and sensible total durations.
 """.strip()
             prompt = f"{prompt}\n\n{broadening_prompt}"
 
         result = self.harness.generate_structured(prompt, FlightSearchResponse)
-        return result.value.options
+        requested_origin = origin.casefold().strip()
+        requested_destination = destination.casefold().strip()
+        valid_options: list[FlightOption] = []
+        for option in result.value.options:
+            if (
+                option.origin.casefold().strip() != requested_origin
+                or option.destination.casefold().strip() != requested_destination
+            ):
+                continue
+            valid_options.append(option)
+        return valid_options

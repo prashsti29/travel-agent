@@ -2,7 +2,28 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal
 
-from src.models.trip import Activity, DiningOption, FlightOption, StayOption
+from src.models.trip import Activity, DiningOption, FlightOption, FlightRoute, StayOption
+
+_MOCK_CITY_AIRPORTS = {
+    "mumbai": ("BOM", "IN", None),
+    "goa": ("GOI", "IN", None),
+    "delhi": ("DEL", "IN", None),
+    "new delhi": ("DEL", "IN", None),
+    "bengaluru": ("BLR", "IN", None),
+    "bangalore": ("BLR", "IN", None),
+    "kochi": ("COK", "IN", None),
+    "roorkee": ("DEL", "IN", "Roorkee has no commercial airport; use Delhi (DEL) as the air gateway."),
+    "rishikesh": ("DED", "IN", "Use Dehradun (DED) as Rishikesh's air gateway."),
+    "jaipur": ("JAI", "IN", None),
+    "varanasi": ("VNS", "IN", None),
+    "paris": ("CDG", "FR", None),
+}
+
+# Configurable hub airports for fictional flight options
+# Primary hubs by destination region; secondary hub used across all routes
+PRIMARY_HUBS = {"CDG": "ZRH", "DEL": "ZRH", "BOM": "ZRH"}
+SECONDARY_HUB = "IST"
+DXB_PRIMARY_HUB = "DXB"
 
 MockFaultMode = Literal["normal", "empty", "timeout", "malformed"]
 
@@ -29,20 +50,49 @@ class MockFlightTool:
         _apply_mock_mode(self.mode)
         if self.mode == "empty":
             return []
-        del end_date
+        origin_gateway = _MOCK_CITY_AIRPORTS.get(origin.casefold().strip())
+        destination_gateway = _MOCK_CITY_AIRPORTS.get(destination.casefold().strip())
+        if origin_gateway is None or destination_gateway is None:
+            return []
         count = broadening_level + 1
-        return [
-            FlightOption(
-                origin=origin,
-                destination=destination,
-                departure=f"{start_date}T{8 + index:02}:00:00",
-                arrival=f"{start_date}T{10 + index:02}:15:00",
-                price_inr=Decimal("9500.00") + (Decimal("500.00") * index),
-                duration_minutes=135 + (30 * index),
-                layovers=0 if index == 0 else index,
+        options = []
+        origin_airport, origin_country, origin_transfer = origin_gateway
+        destination_airport, destination_country, destination_transfer = destination_gateway
+        hub = "ZRH" if destination_airport in {"CDG", "DEL", "BOM"} else "DXB"
+        base_price = (
+            Decimal("85000.00")
+            if origin_country != destination_country
+            else Decimal("9500.00")
+        )
+        for index in range(count):
+            stops = min(index, 2)
+            hubs = [hub, "IST"][:stops]
+            outbound_route = [origin_airport, *hubs, destination_airport]
+            return_route = [destination_airport, *reversed(hubs), origin_airport]
+            # Total flight time must not decrease as stops increase;
+            # each additional hop adds flying time plus layover minutes.
+            outbound_total_minutes = 510 + 60 * stops
+            return_total_minutes = 480 + 60 * stops
+            transfer_notes = [
+                note for note in (origin_transfer, destination_transfer) if note
+            ]
+            options.append(
+                FlightOption(
+                    origin=origin,
+                    destination=destination,
+                    outbound=FlightRoute(
+                        airports=outbound_route,
+                        duration_minutes=outbound_total_minutes,
+                    ),
+                    returning=FlightRoute(
+                        airports=return_route,
+                        duration_minutes=return_total_minutes,
+                    ),
+                    price_inr=base_price + (Decimal("5000.00") * index),
+                    ground_transfer_note=" ".join(transfer_notes) or None,
+                )
             )
-            for index in range(count)
-        ]
+        return options
 
 
 class MockStayTool:

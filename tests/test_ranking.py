@@ -17,6 +17,7 @@ from src.planning.ranking import (
     rank_flights,
     rank_stays,
 )
+from tests.flight_factory import make_flight_option
 
 
 def make_trip(**overrides):
@@ -87,24 +88,8 @@ def test_learned_profile_can_penalize_a_structured_flight_feature():
     trip = make_trip()
     profile = RankingProfile(feature_penalties={"layovers:2": -80.0})
     options = [
-        FlightOption(
-            origin="Mumbai",
-            destination="Goa",
-            departure="2027-01-10T08:00:00",
-            arrival="2027-01-10T10:15:00",
-            price_inr=Decimal("9500.00"),
-            duration_minutes=135,
-            layovers=0,
-        ),
-        FlightOption(
-            origin="Mumbai",
-            destination="Goa",
-            departure="2027-01-10T09:00:00",
-            arrival="2027-01-10T14:00:00",
-            price_inr=Decimal("8000.00"),
-            duration_minutes=300,
-            layovers=2,
-        ),
+        make_flight_option(),
+        make_flight_option(outbound_stops=1, return_stops=1, price_inr=Decimal("8000.00")),
     ]
 
     ranked = rank_flights(options, trip, profile)

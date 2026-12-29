@@ -4,7 +4,8 @@ from decimal import Decimal
 import pytest
 from pydantic import ValidationError
 
-from src.models.trip import BudgetReport, Pace, Traveler, TripRequest
+from src.models.trip import BudgetReport, FlightOption, Pace, Traveler, TripRequest
+from tests.flight_factory import make_flight_option
 
 
 def make_request(**overrides):
@@ -74,6 +75,33 @@ def test_trip_rejects_multiple_traveler_profiles():
                 {"name": "Ravi"},
             ],
         )
+
+
+def test_flight_option_tracks_round_trip_legs_and_layovers():
+    option = make_flight_option(outbound_stops=1, return_stops=2)
+
+    assert option.outbound_stops == 1
+    assert option.return_stops == 2
+    assert option.layovers == 3
+    assert option.duration_minutes == (
+        option.outbound_duration_minutes + option.return_duration_minutes
+    )
+
+
+def test_flight_option_rejects_a_return_route_that_does_not_reverse_outbound():
+    option_data = make_flight_option().model_dump()
+    option_data["returning"]["airports"][0] = "JAI"
+
+    with pytest.raises(ValidationError, match="return route must start"):
+        FlightOption.model_validate(option_data)
+
+
+def test_flight_route_rejects_invalid_airport_code():
+    option_data = make_flight_option().model_dump()
+    option_data["outbound"]["airports"][0] = "MUMBAI"
+
+    with pytest.raises(ValidationError, match="three-letter uppercase IATA codes"):
+        FlightOption.model_validate(option_data)
 
 
 def test_miscellaneous_is_none_when_no_extra_context_is_provided():

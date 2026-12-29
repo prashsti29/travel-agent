@@ -1,6 +1,6 @@
 from dataclasses import dataclass, field
 from decimal import Decimal
-from typing import Iterable, Mapping, TypeVar
+from typing import Iterable, Mapping, TypeVar, cast
 
 from src.models.trip import Activity, DiningOption, FlightOption, StayOption, TripRequest
 
@@ -117,12 +117,21 @@ def rank_flights(
         text = (
             option.origin,
             option.destination,
-            option.departure,
-            option.arrival,
+            *option.outbound.airports,
+            *option.returning.airports,
         )
         return feature_keys, text
 
-    return rank_with_profile(options, active_profile, features)
+    ranked = ranked_explanation(options, active_profile, features)
+    ranked.sort(
+        key=lambda result: (
+            -result.score,
+            cast(FlightOption, result.option).duration_minutes,
+            cast(FlightOption, result.option).layovers,
+            cast(FlightOption, result.option).price_inr,
+        )
+    )
+    return [cast(FlightOption, result.option) for result in ranked]
 
 
 def rank_stays(

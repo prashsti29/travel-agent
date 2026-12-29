@@ -117,16 +117,75 @@ class TripRequest(BaseModel):
         return self
 
 
+class FlightRoute(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    airports: list[str] = Field(min_length=2, max_length=4)
+    duration_minutes: int = Field(gt=0, le=2880)
+
+    @model_validator(mode="after")
+    def validate_airport_codes(self) -> "FlightRoute":
+        invalid_codes = any(
+            len(code) != 3
+            or not code.isascii()
+            or not code.isalpha()
+            or not code.isupper()
+            for code in self.airports
+        )
+        if invalid_codes:
+            raise ValueError("route airports must be three-letter uppercase IATA codes")
+        if any(first == second for first, second in zip(self.airports, self.airports[1:])):
+            raise ValueError("consecutive route airports must be different")
+        return self
+
+    @property
+    def stops(self) -> int:
+        return len(self.airports) - 2
+
+
 class FlightOption(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     origin: str = Field(min_length=1)
     destination: str = Field(min_length=1)
-    departure: str
-    arrival: str
+    outbound: FlightRoute
+    returning: FlightRoute
     price_inr: Decimal = Field(gt=0, decimal_places=2)
-    duration_minutes: int = Field(gt=0)
-    layovers: int = Field(ge=0)
+    ground_transfer_note: str | None = None
+
+    @model_validator(mode="after")
+    def validate_flight_routes(self) -> "FlightOption":
+        if self.outbound.airports[0] == self.outbound.airports[-1]:
+            raise ValueError("outbound route must travel between different airports")
+        if self.returning.airports[0] != self.outbound.airports[-1]:
+            raise ValueError("return route must start at the outbound destination airport")
+        if self.returning.airports[-1] != self.outbound.airports[0]:
+            raise ValueError("return route must end at the outbound origin airport")
+        return self
+
+    @property
+    def outbound_stops(self) -> int:
+        return self.outbound.stops
+
+    @property
+    def return_stops(self) -> int:
+        return self.returning.stops
+
+    @property
+    def outbound_duration_minutes(self) -> int:
+        return self.outbound.duration_minutes
+
+    @property
+    def return_duration_minutes(self) -> int:
+        return self.returning.duration_minutes
+
+    @property
+    def duration_minutes(self) -> int:
+        return self.outbound_duration_minutes + self.return_duration_minutes
+
+    @property
+    def layovers(self) -> int:
+        return self.outbound_stops + self.return_stops
 
 
 class StayOption(BaseModel):

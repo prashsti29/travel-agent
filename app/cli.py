@@ -126,41 +126,47 @@ def plan(
         travelers=travelers,
     )
 
+    provider = groq_llm_provider()
     session = ask_missing_fields(
         draft,
         lambda prompt: typer.prompt(prompt, default="", show_default=False),
+        interest_provider=provider,
     )
     trip_request = session.validate()
     result = run_sample_trip(
         trip_request,
         "normal",
-        specialist_llm_provider=groq_llm_provider(),
+        specialist_llm_provider=provider,
     )
 
     console.print("[bold]Mock Trip Plan[/bold]")
     console.print(f"Destination: {trip_request.destination}")
     console.print(f"Origin: {trip_request.origin}")
     console.print(f"Dates: {trip_request.start_date} to {trip_request.end_date}")
+    console.print("[bold]Flight options (fictional estimates)[/bold]")
     if result["flight_options"]:
-        flight_table = Table(title="Flight options (fictional estimates)")
-        flight_table.add_column("#")
-        flight_table.add_column("Route")
-        flight_table.add_column("Depart")
-        flight_table.add_column("Arrive")
-        flight_table.add_column("Duration")
-        flight_table.add_column("Stops")
-        flight_table.add_column("Price (INR)", justify="right")
         for index, option in enumerate(result["flight_options"], start=1):
-            flight_table.add_row(
-                str(index),
-                f"{option.origin} → {option.destination}",
-                option.departure.replace("T", " "),
-                option.arrival.replace("T", " "),
-                f"{option.duration_minutes} min",
-                str(option.layovers),
-                f"{option.price_inr:,.2f}",
-            )
-        console.print(flight_table)
+            console.print(f"\n[bold]Option {index} · round trip INR {option.price_inr:,.2f}[/bold]")
+            for label, route, duration in (
+                ("Outbound", option.outbound, option.outbound_duration_minutes),
+                ("Return", option.returning, option.return_duration_minutes),
+            ):
+                route_text = " → ".join(route.airports)
+                console.print(
+                    f"  {label}: {route_text} · {duration // 60}h "
+                    f"{duration % 60:02}m · {route.stops} stop(s)"
+                )
+            if option.ground_transfer_note:
+                console.print(f"  Ground transfer: {option.ground_transfer_note}")
+    else:
+        flight_status = result.get("search_status", {}).get("flights")
+        if flight_status is None:
+            console.print("No flight options were returned.")
+        else:
+            detail = f"{flight_status.status} after {flight_status.attempts} attempt(s)"
+            if flight_status.error:
+                detail += f" ({flight_status.error})"
+            console.print(f"No flight options were returned; flight search was {detail}.")
     if result["stay_options"]:
         stay_table = Table(title="Stay options (fictional estimates)")
         stay_table.add_column("#")
