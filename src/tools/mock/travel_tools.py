@@ -53,7 +53,6 @@ class MockStayTool:
         self,
         destination: str,
         budget_inr: float,
-        group_size: int,
         start_date: date,
         end_date: date,
         broadening_level: int = 0,
@@ -62,7 +61,6 @@ class MockStayTool:
         if self.mode == "empty":
             return []
         del budget_inr
-        del group_size
         areas = ["City Center", "Old Town", "Beachfront"]
         return [
             StayOption(
@@ -114,14 +112,12 @@ class MockDiningTool:
     def search(
         self,
         destination: str,
-        party_size: int | None = None,
         broadening_level: int = 0,
     ) -> list[DiningOption]:
         _apply_mock_mode(self.mode)
         if self.mode == "empty":
             return []
         del destination
-        del party_size
         restaurants = [
             ("The Local Table", ["regional", "vegetarian"], ["vegetarian"], "850.00"),
             ("Spice Route", ["Indian"], ["vegetarian", "vegan"], "900.00"),

@@ -20,7 +20,6 @@ class StayTool(Protocol):
         self,
         destination: str,
         budget_inr: float,
-        group_size: int,
         start_date: date,
         end_date: date,
         broadening_level: int = 0,
@@ -35,6 +34,5 @@ class DiningTool(Protocol):
     def search(
         self,
         destination: str,
-        party_size: int | None = None,
         broadening_level: int = 0,
     ) -> list[DiningOption]: ...

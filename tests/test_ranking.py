@@ -25,7 +25,6 @@ def make_trip(**overrides):
         "destination": "Goa",
         "start_date": date(2027, 1, 10),
         "end_date": date(2027, 1, 13),
-        "group_size": 2,
         "total_budget_inr": "30000.00",
         "interests": ["culture"],
         "dietary_needs": ["vegetarian"],
@@ -114,7 +113,7 @@ def test_learned_profile_can_penalize_a_structured_flight_feature():
 
 
 def test_stay_budget_is_a_hard_filter():
-    trip = make_trip(total_budget_inr="7000.00", group_size=1)
+    trip = make_trip(total_budget_inr="7000.00")
     options = [
         StayOption(
             name="Expensive",

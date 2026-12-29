@@ -29,7 +29,6 @@ def test_mock_stay_tool():
     options = MockStayTool(mode="normal").search(
         "Goa",
         40000,
-        group_size=5,
         start_date=date(2027, 1, 10),
         end_date=date(2027, 1, 13),
         broadening_level=2,
@@ -49,7 +48,7 @@ def test_mock_activity_tool():
 
 
 def test_mock_dining_tool():
-    options = MockDiningTool(mode="normal").search("Goa", party_size=5, broadening_level=2)
+    options = MockDiningTool(mode="normal").search("Goa", broadening_level=2)
 
     assert len(options) == 5
     assert "vegetarian" in options[0].suitable_diets
