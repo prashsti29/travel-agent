@@ -44,7 +44,7 @@ Return only an object with an "options" list matching this shape:
 "suitable_diets": ["string"], "estimated_price_per_person_inr": "positive decimal"}}]}}
 Return at least {minimum_options} options in the requested destination. Include dietary needs
 in suitable_diets only when the fictional option supports them; do not infer unspecified needs.
-When a trip budget is provided, target an average meal price that lets two meals per day use
+When a trip budget is provided, target an average meal price that lets three meals per day use
 roughly 20% of the total trip budget over the trip; do not default to the cheapest restaurants.
 """.strip()
 

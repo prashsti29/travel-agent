@@ -327,10 +327,15 @@ def build_travel_graph(
         trip = state["trip_request"]
         flights = state.get("flight_options", [])
         stays = state.get("stay_options", [])
-        day_count = max((trip.end_date - trip.start_date).days, 1)
+        stay_nights = max((trip.end_date - trip.start_date).days, 1)
+        trip_days = max((trip.end_date - trip.start_date).days + 1, 1)
+        flight_cost = flights[0].price_inr if flights else Decimal("0.00")
+        stay_cost = (
+            stays[0].price_per_night_inr * stay_nights if stays else Decimal("0.00")
+        )
         activity_cost = sum(
-            (activity.cost_inr for activity in state["activities"][:day_count]),
-            Decimal("0"),
+            (activity.cost_inr for activity in state["activities"][:trip_days]),
+            Decimal("0.00"),
         )
         dining_options = state.get("dining_options", [])
         average_meal_cost = (
@@ -342,14 +347,24 @@ def build_travel_graph(
             if dining_options
             else Decimal("0")
         )
+        food_cost = (
+            (average_meal_cost * 3 * trip_days)
+            if dining_options
+            else trip.total_budget_inr * Decimal("0.20")
+        ).quantize(Decimal("0.01"))
+        miscellaneous_cost = (trip.total_budget_inr * Decimal("0.05")).quantize(
+            Decimal("0.01")
+        )
         estimated = (
-            (flights[0].price_inr if flights else Decimal("0"))
-            + ((stays[0].price_per_night_inr * day_count) if stays else Decimal("0"))
-            + activity_cost
-            + (average_meal_cost * 2 * day_count)
+            flight_cost + stay_cost + activity_cost + food_cost + miscellaneous_cost
         )
 
         report = BudgetReport(
+            flights_inr=flight_cost,
+            stay_inr=stay_cost,
+            activities_inr=activity_cost,
+            food_inr=food_cost,
+            miscellaneous_inr=miscellaneous_cost,
             total_estimated_inr=estimated,
             total_budget_inr=trip.total_budget_inr,
             remaining_inr=trip.total_budget_inr - estimated,

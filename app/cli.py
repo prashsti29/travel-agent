@@ -10,7 +10,7 @@ from rich.table import Table
 from src.agents.intake import IntakeDraft, TravelerDraft, ask_missing_fields
 from src.graph.travel_graph import run_sample_trip
 from src.llm import GroqLLMProvider
-from src.models.trip import Traveler, TripRequest
+from src.models.trip import BudgetReport, Traveler, TripRequest
 
 app = typer.Typer(add_completion=False)
 console = Console()
@@ -18,6 +18,23 @@ console = Console()
 
 def groq_llm_provider() -> GroqLLMProvider:
     return GroqLLMProvider()
+
+
+def _print_budget_summary(budget: BudgetReport) -> None:
+    budget_table = Table(title="Trip budget estimate (INR)")
+    budget_table.add_column("Category")
+    budget_table.add_column("Estimated amount", justify="right")
+    budget_table.add_row("Flights (round trip)", f"{budget.flights_inr:,.2f}")
+    budget_table.add_row("Stay", f"{budget.stay_inr:,.2f}")
+    budget_table.add_row("Activities", f"{budget.activities_inr:,.2f}")
+    budget_table.add_row("Food (3 meals/day estimate)", f"{budget.food_inr:,.2f}")
+    budget_table.add_row(
+        "Miscellaneous contingency (5%)", f"{budget.miscellaneous_inr:,.2f}"
+    )
+    budget_table.add_row("Estimated trip cost", f"{budget.total_estimated_inr:,.2f}")
+    budget_table.add_row("Total budget", f"{budget.total_budget_inr:,.2f}")
+    budget_table.add_row("Remaining", f"{budget.remaining_inr:,.2f}")
+    console.print(budget_table)
 
 
 @app.callback()
@@ -67,13 +84,7 @@ def sample(
     console.print(f"Dates: {trip_request.start_date} to {trip_request.end_date}")
 
     budget = result["budget"]
-    budget_table = Table(title="Budget")
-    budget_table.add_column("Item")
-    budget_table.add_column("Amount (INR)")
-    budget_table.add_row("Estimated cost", str(budget.total_estimated_inr))
-    budget_table.add_row("Total budget", str(budget.total_budget_inr))
-    budget_table.add_row("Remaining", str(budget.remaining_inr))
-    console.print(budget_table)
+    _print_budget_summary(budget)
 
     itinerary = result["itinerary"]
     console.print(f"Flight: {itinerary.flight.origin} -> {itinerary.flight.destination}")
@@ -176,11 +187,12 @@ def plan(
         + ", ".join(option.name for option in result["dining_options"])
     )
     budget = result["budget"]
-    console.print(
-        f"Estimated trip cost: INR {budget.total_estimated_inr:,.2f} / "
-        f"INR {budget.total_budget_inr:,.2f} "
-        f"(remaining INR {budget.remaining_inr:,.2f})"
-    )
+    _print_budget_summary(budget)
+    if not result["flight_options"]:
+        console.print(
+            "[yellow]Budget warning:[/yellow] airfare was unavailable and is excluded "
+            "from the estimate; remaining budget is before flights."
+        )
     console.print(f"Mock booking confirmed: {'yes' if result['booking_confirmed'] else 'no'}")
 
 

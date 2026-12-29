@@ -190,13 +190,27 @@ class Itinerary(BaseModel):
 class BudgetReport(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    flights_inr: Decimal = Field(default=Decimal("0.00"), ge=0, decimal_places=2)
+    stay_inr: Decimal = Field(default=Decimal("0.00"), ge=0, decimal_places=2)
+    activities_inr: Decimal = Field(default=Decimal("0.00"), ge=0, decimal_places=2)
+    food_inr: Decimal = Field(default=Decimal("0.00"), ge=0, decimal_places=2)
+    miscellaneous_inr: Decimal = Field(default=Decimal("0.00"), ge=0, decimal_places=2)
     total_estimated_inr: Decimal = Field(ge=0, decimal_places=2)
     total_budget_inr: Decimal = Field(gt=0, decimal_places=2)
     remaining_inr: Decimal = Field(decimal_places=2)
     per_person_remaining_inr: dict[str, Decimal] = Field(default_factory=dict)
 
     @model_validator(mode="after")
-    def validate_remaining(self) -> "BudgetReport":
+    def validate_totals(self) -> "BudgetReport":
+        expected_total = (
+            self.flights_inr
+            + self.stay_inr
+            + self.activities_inr
+            + self.food_inr
+            + self.miscellaneous_inr
+        )
+        if self.total_estimated_inr != expected_total:
+            raise ValueError("total_estimated_inr must equal the sum of budget categories")
         expected_remaining = self.total_budget_inr - self.total_estimated_inr
         if self.remaining_inr != expected_remaining:
             raise ValueError("remaining_inr must equal total_budget minus total_estimated")

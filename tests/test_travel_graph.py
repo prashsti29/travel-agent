@@ -10,8 +10,9 @@ from src.graph.travel_graph import (
     build_travel_graph,
     run_sample_trip,
 )
-from src.models.trip import FlightOption, TripRequest
+from src.models.trip import TripRequest
 from src.tools.llm import FlightSearchResponse
+from tests.flight_factory import make_flight_option
 
 
 def make_request():
@@ -40,14 +41,10 @@ class TestLLMProvider:
     def generate_structured(self, prompt: str, schema: type) -> FlightSearchResponse:
         return FlightSearchResponse(
             options=[
-                FlightOption(
-                    origin="Mumbai",
-                    destination="Goa",
-                    departure="2027-01-10T08:00:00",
-                    arrival="2027-01-10T10:15:00",
+                make_flight_option(
                     price_inr=Decimal("9500.00") + (Decimal("500.00") * index),
-                    duration_minutes=135 + (30 * index),
-                    layovers=index,
+                    outbound_stops=min(index, 2),
+                    return_stops=min(index, 2),
                 )
                 for index in range(3)
             ]
@@ -72,7 +69,31 @@ def test_sample_trip_runs_without_approval():
         result["flight_options"][0].price_inr
         + result["stay_options"][0].price_per_night_inr * 3
     )
-    assert result["budget"].total_estimated_inr > base_transport_and_stay
+    budget = result["budget"]
+    expected_food = (
+        sum(
+            (option.estimated_price_per_person_inr for option in result["dining_options"]),
+            Decimal("0.00"),
+        )
+        / len(result["dining_options"])
+        * 3
+        * 4
+    ).quantize(Decimal("0.01"))
+    assert budget.flights_inr == result["flight_options"][0].price_inr
+    assert budget.stay_inr == result["stay_options"][0].price_per_night_inr * 3
+    assert budget.activities_inr == sum(
+        (activity.cost_inr for activity in result["activities"][:4]), Decimal("0.00")
+    )
+    assert budget.food_inr == expected_food
+    assert budget.miscellaneous_inr == Decimal("2000.00")
+    assert budget.total_estimated_inr == (
+        budget.flights_inr
+        + budget.stay_inr
+        + budget.activities_inr
+        + budget.food_inr
+        + budget.miscellaneous_inr
+    )
+    assert budget.total_estimated_inr > base_transport_and_stay
     assert {status.attempts for status in result["search_status"].values()} == {3}
     assert all(status.status == "success" for status in result["search_status"].values())
 
