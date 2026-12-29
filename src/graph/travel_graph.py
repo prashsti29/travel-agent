@@ -27,7 +27,12 @@ from src.planning.ranking import (
     rank_flights,
     rank_stays,
 )
-from src.tools.llm import LLMFlightTool
+from src.tools.llm import (
+    LLMActivityTool,
+    LLMDiningTool,
+    LLMFlightTool,
+    LLMStayTool,
+)
 from src.tools.mock import (
     MockActivityTool,
     MockDiningTool,
@@ -161,16 +166,20 @@ def _search_with_broadening(
 def build_travel_graph(
     mock_fault_mode: MockFaultMode,
     llm_provider: LLMProvider | None = None,
+    specialist_llm_provider: LLMProvider | None = None,
 ):
     llm = llm_provider or MockLLMProvider()
-    if llm_provider is not None and mock_fault_mode == "normal":
-        flight_tool = LLMFlightTool(LLMHarness(llm_provider))
+    if specialist_llm_provider is not None and mock_fault_mode == "normal":
+        specialist_harness = LLMHarness(specialist_llm_provider)
+        flight_tool = LLMFlightTool(specialist_harness)
+        stay_tool = LLMStayTool(specialist_harness)
+        activity_tool = LLMActivityTool(specialist_harness)
+        dining_tool = LLMDiningTool(specialist_harness)
     else:
         flight_tool = MockFlightTool(mock_fault_mode)
-
-    stay_tool = MockStayTool(mock_fault_mode)
-    activity_tool = MockActivityTool(mock_fault_mode)
-    dining_tool = MockDiningTool(mock_fault_mode)
+        stay_tool = MockStayTool(mock_fault_mode)
+        activity_tool = MockActivityTool(mock_fault_mode)
+        dining_tool = MockDiningTool(mock_fault_mode)
 
     graph = StateGraph(TravelGraphState)
 
@@ -183,13 +192,10 @@ def build_travel_graph(
 
     def planner(state: TravelGraphState) -> TravelGraphState:
         trip = state["trip_request"]
-        if trip.group_size == 1:
-            approach = "solo planning strategy: closely match stated interests and minimize deviations"
-        else:
-            approach = "group planning strategy: balance interests, offer variety, and keep events flexible"
+        approach = "individual travel plan: closely match the traveler's stated interests and constraints"
         prompt = (
             f"Supervisor plan: {approach}; run parallel searches for {trip.destination} "
-            f"for a group of {trip.group_size}. Interests: {trip.interests}. "
+            f"for one traveler. Interests: {trip.interests}. "
             f"Dietary needs: {trip.dietary_needs}. Mobility needs: {trip.mobility_needs}. "
             f"Pace: {trip.pace.value}. Dealbreakers: {trip.dealbreakers}."
         )
@@ -226,6 +232,7 @@ def build_travel_graph(
                     trip.end_date,
                     level,
                     minimum_options=FLIGHT_SEARCH_PLAN.minimum_options,
+                    trip_budget_inr=float(trip.total_budget_inr),
                 )
 
             return flight_tool.search(
@@ -250,10 +257,14 @@ def build_travel_graph(
             lambda level: stay_tool.search(
                 trip.destination,
                 float(trip.total_budget_inr),
-                trip.group_size,
                 trip.start_date,
                 trip.end_date,
                 level,
+                **(
+                    {"minimum_options": STAY_SEARCH_PLAN.minimum_options}
+                    if isinstance(stay_tool, LLMStayTool)
+                    else {}
+                ),
             ),
             rank_stays,
             trip,
@@ -261,18 +272,45 @@ def build_travel_graph(
 
     def find_activities(state: TravelGraphState) -> TravelGraphState:
         trip = state["trip_request"]
+
+        def search_activities(level: int) -> list[Activity]:
+            if isinstance(activity_tool, LLMActivityTool):
+                return activity_tool.search(
+                    trip.destination,
+                    trip.interests,
+                    trip.mobility_needs,
+                    level,
+                    minimum_options=ACTIVITY_SEARCH_PLAN.minimum_options,
+                    trip_budget_inr=float(trip.total_budget_inr),
+                    trip_days=max((trip.end_date - trip.start_date).days, 1),
+                )
+            return activity_tool.search(trip.destination, level)
+
         return execute_specialist_search(
             ACTIVITY_SEARCH_PLAN,
-            lambda level: activity_tool.search(trip.destination, level),
+            search_activities,
             rank_activities,
             trip,
         )
 
     def find_dining(state: TravelGraphState) -> TravelGraphState:
         trip = state["trip_request"]
+
+        def search_dining(level: int) -> list[DiningOption]:
+            if isinstance(dining_tool, LLMDiningTool):
+                return dining_tool.search(
+                    trip.destination,
+                    trip.dietary_needs,
+                    trip_budget_inr=float(trip.total_budget_inr),
+                    trip_days=max((trip.end_date - trip.start_date).days, 1),
+                    broadening_level=level,
+                    minimum_options=DINING_SEARCH_PLAN.minimum_options,
+                )
+            return dining_tool.search(trip.destination, level)
+
         return execute_specialist_search(
             DINING_SEARCH_PLAN,
-            lambda level: dining_tool.search(trip.destination, trip.group_size, level),
+            search_dining,
             rank_dining,
             trip,
         )
@@ -289,15 +327,26 @@ def build_travel_graph(
         trip = state["trip_request"]
         flights = state.get("flight_options", [])
         stays = state.get("stay_options", [])
-        night_count = max((trip.end_date - trip.start_date).days, 1)
+        day_count = max((trip.end_date - trip.start_date).days, 1)
         activity_cost = sum(
-            (activity.cost_inr for activity in state["activities"]),
+            (activity.cost_inr for activity in state["activities"][:day_count]),
             Decimal("0"),
+        )
+        dining_options = state.get("dining_options", [])
+        average_meal_cost = (
+            sum(
+                (option.estimated_price_per_person_inr for option in dining_options),
+                Decimal("0"),
+            )
+            / len(dining_options)
+            if dining_options
+            else Decimal("0")
         )
         estimated = (
             (flights[0].price_inr if flights else Decimal("0"))
-            + ((stays[0].price_per_night_inr * night_count) if stays else Decimal("0"))
+            + ((stays[0].price_per_night_inr * day_count) if stays else Decimal("0"))
             + activity_cost
+            + (average_meal_cost * 2 * day_count)
         )
 
         report = BudgetReport(
@@ -409,9 +458,11 @@ def run_sample_trip(
     mock_fault_mode: MockFaultMode,
     approved: bool = False,
     llm_provider: LLMProvider | None = None,
+    specialist_llm_provider: LLMProvider | None = None,
 ) -> dict:
     graph = build_travel_graph(
         mock_fault_mode,
         llm_provider=llm_provider,
+        specialist_llm_provider=specialist_llm_provider,
     )
     return graph.invoke({"trip_request": trip_request, "approved": approved})

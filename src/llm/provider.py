@@ -61,11 +61,8 @@ class MockLLMProvider:
     def generate(self, prompt: str) -> str:
         prompt_lower = prompt.lower()
 
-        if "solo planning strategy" in prompt_lower:
-            return "Solo plan: prioritize the traveler's selected interests and minimize unrelated activities."
-
-        if "group planning strategy" in prompt_lower:
-            return "Group plan: balance selected interests with varied, flexible activity options."
+        if "individual travel plan" in prompt_lower:
+            return "Individual travel plan prepared from the stated trip details."
 
         if "plan" in prompt_lower or "supervisor" in prompt_lower:
             return "A mock plan searches flights, stays, activities, and dining, then validates the result."

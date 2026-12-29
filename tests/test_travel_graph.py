@@ -68,6 +68,11 @@ def test_sample_trip_runs_without_approval():
     assert len(result["stay_options"]) == 3
     assert len(result["activities"]) == 5
     assert len(result["dining_options"]) == 5
+    base_transport_and_stay = (
+        result["flight_options"][0].price_inr
+        + result["stay_options"][0].price_per_night_inr * 3
+    )
+    assert result["budget"].total_estimated_inr > base_transport_and_stay
     assert {status.attempts for status in result["search_status"].values()} == {3}
     assert all(status.status == "success" for status in result["search_status"].values())
 
@@ -196,16 +201,7 @@ def test_search_reports_insufficient_after_three_empty_results():
     assert status.returned_options == 0
 
 
-def test_solo_trip_uses_close_preference_matching_strategy():
+def test_trip_uses_individual_preference_matching_strategy():
     result = run_sample_trip(make_request(), "normal")
 
-    assert "solo plan" in result["planning_note"].lower()
-    assert "minimize" in result["planning_note"].lower()
-
-
-def test_group_trip_uses_varied_flexible_strategy():
-    trip = make_request().model_copy(update={"group_size": 5})
-    result = run_sample_trip(trip, "normal")
-
-    assert "group plan" in result["planning_note"].lower()
-    assert "flexible" in result["planning_note"].lower()
+    assert "individual travel plan" in result["planning_note"].lower()
