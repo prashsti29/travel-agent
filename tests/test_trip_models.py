@@ -157,6 +157,11 @@ def test_existing_miscellaneous_is_merged_with_unknown_fields():
 
 def test_budget_remaining_is_consistent():
     report = BudgetReport(
+        flights_inr=Decimal("10000.00"),
+        stay_inr=Decimal("12000.00"),
+        activities_inr=Decimal("3000.00"),
+        food_inr=Decimal("5000.00"),
+        miscellaneous_inr=Decimal("2000.00"),
         total_estimated_inr=Decimal("32000.00"),
         total_budget_inr=Decimal("40000.00"),
         remaining_inr=Decimal("8000.00"),
@@ -168,6 +173,11 @@ def test_budget_remaining_is_consistent():
 def test_invalid_budget_remaining_is_rejected():
     with pytest.raises(ValidationError, match="remaining_inr must equal"):
         BudgetReport(
+            flights_inr=Decimal("10000.00"),
+            stay_inr=Decimal("12000.00"),
+            activities_inr=Decimal("3000.00"),
+            food_inr=Decimal("5000.00"),
+            miscellaneous_inr=Decimal("5000.00"),
             total_estimated_inr=Decimal("35000.00"),
             total_budget_inr=Decimal("40000.00"),
             remaining_inr=Decimal("1000.00"),
