@@ -47,7 +47,7 @@ def test_plan_command_accepts_blank_optional_answers(monkeypatch):
     assert "Return" in result.output
     assert "→" in result.output
     assert "in flight" not in result.output
-    assert "BOM" in result.output and "JAI" in result.output
+    assert "ORG" in result.output and "DST" in result.output
     assert "round trip INR" in result.output
     assert "Food (3 meals/day estimate)" in result.output
     assert "Miscellaneous contingency (5%)" in result.output

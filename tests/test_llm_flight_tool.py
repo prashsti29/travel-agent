@@ -1,5 +1,4 @@
 from datetime import date
-from decimal import Decimal
 
 from src.llm import LLMHarness
 from tests.flight_factory import make_flight_option
@@ -11,14 +10,14 @@ class FixedFlightProvider:
         self,
         origin: str = "Mumbai",
         destination: str = "Goa",
-        departure_date: date = date(2027, 1, 10),
-        return_date: date = date(2027, 1, 13),
+        origin_airport: str = "BOM",
+        destination_airport: str = "GOI",
     ) -> None:
         self.prompt = ""
         self.origin = origin
         self.destination = destination
-        self.departure_date = departure_date
-        self.return_date = return_date
+        self.origin_airport = origin_airport
+        self.destination_airport = destination_airport
 
     def generate(self, prompt: str) -> str:
         return "not used"
@@ -30,8 +29,8 @@ class FixedFlightProvider:
                 make_flight_option(
                     origin=self.origin,
                     destination=self.destination,
-                    departure_date=self.departure_date,
-                    return_date=self.return_date,
+                    origin_airport=self.origin_airport,
+                    destination_airport=self.destination_airport,
                 )
             ]
         )
@@ -62,8 +61,8 @@ def test_llm_prompt_resolves_nearby_airports_and_requires_correct_return_route()
     provider = FixedFlightProvider(
         origin="Roorkee",
         destination="Paris",
-        departure_date=date(2027, 8, 25),
-        return_date=date(2027, 9, 3),
+        origin_airport="DEL",
+        destination_airport="CDG",
     )
 
     options = LLMFlightTool(LLMHarness(provider)).search(

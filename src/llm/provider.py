@@ -7,22 +7,6 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_groq import ChatGroq
 from pydantic import BaseModel
 
-
-_MOCK_CITY_AIRPORTS = {
-    "mumbai": ("BOM", None),
-    "goa": ("GOI", None),
-    "delhi": ("DEL", None),
-    "new delhi": ("DEL", None),
-    "bengaluru": ("BLR", None),
-    "bangalore": ("BLR", None),
-    "kochi": ("COK", None),
-    "roorkee": ("DEL", "Roorkee has no commercial airport; use Delhi (DEL) as the air gateway."),
-    "rishikesh": ("DED", "Use Dehradun (DED) as Rishikesh's air gateway."),
-    "jaipur": ("JAI", None),
-    "varanasi": ("VNS", None),
-    "paris": ("CDG", None),
-}
-
 load_dotenv()
 
 T = TypeVar("T", bound=BaseModel)
@@ -120,19 +104,12 @@ class MockLLMProvider:
         destination = re.search(r"^- Destination: (.+)$", prompt, re.MULTILINE)
         origin_text = origin.group(1).strip() if origin else "Unknown"
         destination_text = destination.group(1).strip() if destination else "Unknown"
-        origin_gateway = _MOCK_CITY_AIRPORTS.get(origin_text.casefold().strip())
-        destination_gateway = _MOCK_CITY_AIRPORTS.get(destination_text.casefold().strip())
-        if origin_gateway is None or destination_gateway is None:
-            raise ValueError("mock structured flights require a configured city airport gateway")
-        origin_airport, origin_transfer = origin_gateway
-        destination_airport, destination_transfer = destination_gateway
-
         options = []
         for index in range(3):
             stops = min(index, 2)
-            hubs = ["ZRH", "IST"][:stops]
-            outbound_route = [origin_airport, *hubs, destination_airport]
-            return_route = [destination_airport, *reversed(hubs), origin_airport]
+            hubs = ["HUB", "CON"][:stops]
+            outbound_route = ["ORG", *hubs, "DST"]
+            return_route = list(reversed(outbound_route))
             outbound_total_minutes = 510 + (150 * stops)
             return_total_minutes = 480 + (150 * stops)
             options.append(
@@ -148,11 +125,9 @@ class MockLLMProvider:
                         duration_minutes=return_total_minutes,
                     ),
                     price_inr=Decimal("95000.00") + (Decimal("5000.00") * index),
-                    ground_transfer_note=" ".join(
-                        note
-                        for note in (origin_transfer, destination_transfer)
-                        if note
-                    ) or None,
+                    ground_transfer_note=(
+                        "Synthetic mock route only; real airports and transfers are not resolved."
+                    ),
                 )
             )
         return FlightSearchResponse(options=options)
